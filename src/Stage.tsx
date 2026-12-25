@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { GameState } from './types.ts'
 
 /** Millisekunder. Tiderna för hur ridån och svepet rör sig ligger i style.css och ska stämma med de här. */
@@ -77,6 +77,25 @@ export function useStage(latest: GameState | null) {
   }, [latest])
 
   return { shown, cue }
+}
+
+/** Scenens innehåll. Krymper det om det är högre än skärmen, för TV:n går inte att skrolla. */
+export function Fit({ children }: { children: ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = inner.current!
+    const box = el.parentElement!
+    const fit = () => {
+      const scale = Math.min(1, box.clientHeight / el.offsetHeight)
+      el.style.transform = scale < 1 ? `scale(${scale})` : ''
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(el)
+    observer.observe(box)
+    fit()
+    return () => observer.disconnect()
+  }, [])
+  return <div className="tv-scene"><div className="tv-fit" ref={inner}>{children}</div></div>
 }
 
 // ---------------------------------------------------------------- kulisser

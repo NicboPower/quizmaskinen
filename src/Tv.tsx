@@ -4,7 +4,7 @@ import { useLive } from './api.ts'
 import { BlurImage, TvBuzzStatus } from './Blur.tsx'
 import { Headline } from './Headline.tsx'
 import { describe, hasOptions, hasSlider, isOral, ranking, sliderLabel } from './questions.ts'
-import { Backdrop, Bulbs, Confetti, Curtain, useStage } from './Stage.tsx'
+import { Backdrop, Bulbs, Confetti, Curtain, Fit, useStage } from './Stage.tsx'
 import { type GameState, type LiveQuestion, respondentsOf } from './types.ts'
 import { useAutoReload } from './update.ts'
 import { Avatar, Message, playerUrl, Round, TeamCards, useWakeLock } from './ui.tsx'
@@ -20,7 +20,7 @@ export function Tv({ code }: { code: string }) {
     <main className="tv" data-phase={shown.phase} data-held={cue?.kind === 'curtain' && cue.step !== 'leave'}>
       <Backdrop phase={shown.phase} />
       {offline && <p className="offline" role="status">Tappade kontakten, försöker igen …</p>}
-      <div className="tv-scene"><TvPhase state={shown} /></div>
+      <Fit><TvPhase state={shown} /></Fit>
       {shown.phase !== 'lobby' && <footer>Gå med: {shown.code}</footer>}
       <Curtain cue={cue} />
       <Confetti {...confettiFor(shown, cue?.step === 'hold')} />
@@ -207,7 +207,9 @@ function Scoreboard({ state }: { state: GameState }) {
           <div className="champion-faces" data-count={winners.length}>
             {winners.map((p) => <span key={p.id}><Avatar code={state.code} player={p} size={200} /><Bulbs round /></span>)}
           </div>
-          <strong>{winners.map((p) => p.name).join(' & ')}</strong>
+          <strong style={{ '--length': Math.max(...winners.map((p) => p.name.length)) } as CSSProperties}>
+            {winners.map((p) => p.name).join(' & ')}
+          </strong>
           <p>{winners.length > 1 ? 'Delad seger på' : 'Vinner på'} {winners[0].score} poäng</p>
         </div>
       )}
