@@ -6,7 +6,7 @@ import { Headline } from './Headline.tsx'
 import { describe, hasOptions, hasSlider, isOral, ranking, sliderLabel } from './questions.ts'
 import { type GameState, type LiveQuestion, respondentsOf } from './types.ts'
 import { useAutoReload } from './update.ts'
-import { Avatar, Message, playerUrl, TeamCards, useWakeLock } from './ui.tsx'
+import { Avatar, Message, playerUrl, Round, TeamCards, useWakeLock } from './ui.tsx'
 
 export function Tv({ code }: { code: string }) {
   const { state, error, offline } = useLive<GameState>('game_state', { p_code: code }, code)
@@ -50,8 +50,16 @@ function TvPhase({ state }: { state: GameState }) {
   if (state.phase === 'teams') {
     return (
       <>
+        <Round state={state} />
         <h1>{moment?.title}</h1>
-        {moment?.mode === 'individual' ? <p className="lead">Nu tävlar alla var för sig</p> : <TeamCards state={state} />}
+        {moment?.mode === 'individual' ? (
+          <>
+            <p className="lead">Nu tävlar alla var för sig</p>
+            <ul className="faces">
+              {state.players.map((p) => <li key={p.id}><Avatar code={state.code} player={p} size={112} />{p.name}</li>)}
+            </ul>
+          </>
+        ) : <TeamCards state={state} />}
       </>
     )
   }
@@ -170,6 +178,7 @@ function Scoreboard({ state }: { state: GameState }) {
   const top = Math.max(1, list[0]?.score ?? 0)
   return (
     <>
+      {state.phase !== 'finished' && <Round state={state} />}
       <h1>{state.phase === 'finished' ? 'Slutställning' : 'Ställning'}</h1>
       <ol className="scoreboard">
         {list.map((p) => (

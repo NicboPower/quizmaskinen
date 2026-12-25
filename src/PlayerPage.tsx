@@ -7,7 +7,7 @@ import { describe, ranking } from './questions.ts'
 import { Headline } from './Headline.tsx'
 import type { GameState, PlayerState, Song } from './types.ts'
 import { useAutoReload } from './update.ts'
-import { Avatar, Message, useAction, useWakeLock } from './ui.tsx'
+import { Avatar, Message, Round, useAction, useWakeLock } from './ui.tsx'
 
 export function PlayerPage({ code }: { code: string }) {
   const storageKey = `quiz-token-${code}`
@@ -46,6 +46,7 @@ function Join({ code, onJoined }: { code: string; onJoined: (token: string) => v
   const [name, setName] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
   const [song, setSong] = useState<Song>({ artist: '', title: '' })
+  const [returning, setReturning] = useState(false)
   const { busy, error, run } = useAction()
 
   useEffect(() => {
@@ -61,6 +62,7 @@ function Join({ code, onJoined }: { code: string; onJoined: (token: string) => v
     )
   }
   if (!game) return <Message title="Ansluter …" />
+  if (returning) return <Rejoin code={code} onJoined={onJoined} onBack={() => setReturning(false)} />
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -94,6 +96,32 @@ function Join({ code, onJoined }: { code: string; onJoined: (token: string) => v
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy || !name.trim() || !photo}>Gå med</button>
         {!photo && <p className="hint">Du behöver en selfie för att gå med.</p>}
+        <button type="button" onClick={() => setReturning(true)}>Jag har en deltagarkod</button>
+      </form>
+    </main>
+  )
+}
+
+/** Tillbaka in i samma spel från en annan mobil eller webbläsare. */
+function Rejoin({ code, onJoined, onBack }: { code: string; onJoined: (token: string) => void; onBack: () => void }) {
+  const [value, setValue] = useState('')
+  const { busy, error, run } = useAction()
+  return (
+    <main className="phone">
+      <form className="stack" onSubmit={(e) => {
+        e.preventDefault()
+        void run(async () => onJoined(await rpc<string>('player_rejoin', { p_code: code, p_player_code: value })))
+      }}>
+        <h1>Kom tillbaka in i spelet</h1>
+        <p>Be spelledaren läsa upp din deltagarkod. Du behåller namn, lag och poäng.</p>
+        <label className="field">
+          Deltagarkod
+          <input className="code-input" value={value} maxLength={4} inputMode="numeric" autoComplete="off" autoFocus
+            onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))} />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy || value.length !== 4}>Gå in</button>
+        <button type="button" onClick={onBack}>Jag är ny i spelet</button>
       </form>
     </main>
   )
@@ -109,7 +137,7 @@ function Play({ code, token, onGone }: { code: string; token: string; onGone: ()
   if (gone) {
     return (
       <Message title="Du är inte med i spelet längre">
-        <p>Spelledaren har tagit bort dig, eller så har du bytt mobil.</p>
+        <p>Spelledaren har tagit bort dig, eller så är du inne på en annan mobil.</p>
         <button className="primary" onClick={onGone}>Gå med igen</button>
       </Message>
     )
@@ -144,10 +172,11 @@ function PlayerPhase({ state, token, refresh }: { state: PlayerState; token: str
 
   if (state.phase === 'teams') {
     if (state.moment?.mode === 'individual') {
-      return <div className="stack center"><h1>{state.moment.title}</h1><p>Nu tävlar alla var för sig.</p></div>
+      return <div className="stack center"><Round state={state} /><h1>{state.moment.title}</h1><p>Nu tävlar alla var för sig.</p></div>
     }
     return (
       <div className="stack center">
+        <Round state={state} />
         {team ? <><p>Du är med i</p><h1 className="huge">{team.name}</h1></> : <h1>Spelledaren sätter ihop lagen</h1>}
         {team && (
           <ul className="mates">
