@@ -1,9 +1,10 @@
 import QRCode from 'qrcode'
-import { useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useState } from 'react'
 import { useLive } from './api.ts'
 import { BlurImage, TvBuzzStatus } from './Blur.tsx'
 import { Headline } from './Headline.tsx'
 import { describe, hasOptions, hasSlider, isOral, ranking, sliderLabel } from './questions.ts'
+import { Backdrop, Bulbs, Confetti, Curtain, useStage } from './Stage.tsx'
 import { type GameState, type LiveQuestion, respondentsOf } from './types.ts'
 import { useAutoReload } from './update.ts'
 import { Avatar, Message, playerUrl, TeamCards, useWakeLock } from './ui.tsx'
@@ -12,21 +13,41 @@ export function Tv({ code }: { code: string }) {
   const { state, error, offline } = useLive<GameState>('game_state', { p_code: code }, code)
   useWakeLock()
   useAutoReload(state?.question?.id)
+  const { shown, cue } = useStage(state)
   if (error) return <Message title={error.message} />
-  if (!state) return <Message title={offline ? 'Ingen kontakt med servern' : 'Ansluter …'} />
+  if (!state || !shown) return <Message title={offline ? 'Ingen kontakt med servern' : 'Ansluter …'} />
   return (
-    <main className="tv" data-phase={state.phase}>
+    <main className="tv" data-phase={shown.phase} data-held={cue?.kind === 'curtain' && cue.step !== 'leave'}>
+      <Backdrop phase={shown.phase} />
       {offline && <p className="offline" role="status">Tappade kontakten, försöker igen …</p>}
-      <TvPhase state={state} />
-      {state.phase !== 'lobby' && <footer>Gå med: {state.code}</footer>}
+      <div className="tv-scene"><TvPhase state={shown} /></div>
+      {shown.phase !== 'lobby' && <footer>Gå med: {shown.code}</footer>}
+      <Curtain cue={cue} />
+      <Confetti {...confettiFor(shown, cue?.step === 'hold')} />
     </main>
   )
+}
+
+/** Konfetti när någon får poäng på en fråga och när vinnaren visas, men först när ridån gått upp. */
+function confettiFor(state: GameState, covered: boolean) {
+  if (covered) return { trigger: null }
+  if (state.phase === 'finished' && champions(state).length) {
+    return { trigger: 'finished', salvos: 5, delay: 700 + state.players.length * 350 }
+  }
+  const scored = state.phase === 'reveal' && state.reveal?.results.some((r) => r.points > 0)
+  return { trigger: scored ? `question ${state.question?.id}` : null }
+}
+
+/** Den eller de som vunnit. Tomt om ingen har poäng eller om fler än tre delar på segern. */
+function champions(state: GameState) {
+  const first = ranking(state).filter((p) => p.place === 1 && p.score > 0)
+  return first.length <= 3 ? first : []
 }
 
 function Qr({ code }: { code: string }) {
   const [src, setSrc] = useState('')
   useEffect(() => {
-    void QRCode.toDataURL(playerUrl(code), { width: 900, margin: 2, color: { dark: '#0b2a25', light: '#ffffff' } }).then(setSrc)
+    void QRCode.toDataURL(playerUrl(code), { width: 900, margin: 2, color: { dark: '#0a0f2c', light: '#ffffff' } }).then(setSrc)
   }, [code])
   return src ? <img className="qr" src={src} alt="QR-kod för att gå med" /> : null
 }
@@ -43,7 +64,7 @@ function TvPhase({ state }: { state: GameState }) {
             {state.players.map((p) => <li key={p.id}><Avatar code={state.code} player={p} size={112} />{p.name}</li>)}
           </ul>
         </div>
-        <div className="join-card"><Qr code={state.code} /><p>{state.code}</p></div>
+        <div className="join-card"><Bulbs /><Qr code={state.code} /><p>{state.code}</p></div>
       </div>
     )
   }
@@ -51,7 +72,7 @@ function TvPhase({ state }: { state: GameState }) {
     return (
       <>
         <h1>{moment?.title}</h1>
-        {moment?.mode === 'individual' ? <p className="lead">Nu tävlar alla var för sig</p> : <TeamCards state={state} />}
+        {moment?.mode === 'individual' ? <p className="lead">Nu tävlar alla var för sig</p> : <TeamCards key={state.teams.map((t) => t.playerIds.join()).join('|')} state={state} />}
       </>
     )
   }
@@ -168,20 +189,34 @@ function TvAnswer({ state, question }: { state: GameState; question: LiveQuestio
 function Scoreboard({ state }: { state: GameState }) {
   const list = ranking(state)
   const top = Math.max(1, list[0]?.score ?? 0)
+  const finished = state.phase === 'finished'
+  const winners = finished ? champions(state) : []
+  const order = (i: number) => ({ '--order': i }) as CSSProperties
   return (
-    <>
-      <h1>{state.phase === 'finished' ? 'Slutställning' : 'Ställning'}</h1>
-      <ol className="scoreboard">
-        {list.map((p) => (
-          <li key={p.id} data-first={p.place === 1 && p.score > 0}>
-            <span className="place">{p.place}</span>
-            <Avatar code={state.code} player={p} size={72} />
-            <span className="name">{p.name}</span>
-            <span className="bar"><i style={{ width: `${Math.max(0, p.score / top) * 100}%` }} /></span>
-            <b>{p.score}</b>
-          </li>
-        ))}
-      </ol>
-    </>
+    <div className="standing" data-count={list.length} data-champion={winners.length > 0}>
+      {winners.length > 0 && (
+        <div className="champion" style={order(list.length)}>
+          <div className="champion-faces" data-count={winners.length}>
+            {winners.map((p) => <span key={p.id}><Avatar code={state.code} player={p} size={200} /><Bulbs round /></span>)}
+          </div>
+          <strong>{winners.map((p) => p.name).join(' & ')}</strong>
+          <p>{winners.length > 1 ? 'Delad seger på' : 'Vinner på'} {winners[0].score} poäng</p>
+        </div>
+      )}
+      <div>
+        <h1>{finished ? 'Slutställning' : 'Ställning'}</h1>
+        <ol className="scoreboard">
+          {list.map((p, i) => (
+            <li key={p.id} data-first={p.place === 1 && p.score > 0} style={order(list.length - 1 - i)}>
+              <span className="place">{p.place}</span>
+              <Avatar code={state.code} player={p} size={72} />
+              <span className="name">{p.name}</span>
+              <span className="bar"><i style={{ width: `${Math.max(0, p.score / top) * 100}%` }} /></span>
+              <b>{p.score}</b>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
   )
 }
