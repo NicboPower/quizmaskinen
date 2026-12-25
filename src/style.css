@@ -111,7 +111,7 @@ button:disabled { opacity: .45; cursor: default; }
 .number-input { font-size: 2rem !important; font-weight: 750 !important; text-align: center; min-height: 76px !important; }
 .headline { margin: 0; font-weight: 750; line-height: 1.2; text-wrap: balance; background: #fff; color: var(--ink); border-radius: 10px; padding: 16px 18px; font-size: 1.35rem; }
 .headline .gap { display: inline-block; width: 4.5em; height: .95em; margin-inline: .12em; vertical-align: -.12em; border-radius: .15em; background: var(--line); }
-.headline mark { background: var(--amber); color: #2b1d00; padding-inline: .15em; border-radius: .15em; }
+.headline mark { white-space: nowrap; background: var(--amber); color: #2b1d00; padding-inline: .15em; border-radius: .15em; }
 
 .phone .buzzer {
   justify-self: center; display: grid; place-content: center; justify-items: center; gap: 4px; text-align: center;

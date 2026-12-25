@@ -89,7 +89,7 @@ function TvQuestion({ state, question }: { state: GameState; question: LiveQuest
       <h1 className="tv-prompt">{question.prompt}</h1>
       {config.emoji && <p className="emoji">{config.emoji}</p>}
       {config.headline && <Headline text={config.headline} fill={reveal && type === 'headline' ? describe(question, reveal.answer, []) : undefined} />}
-      {hasOptions(question) && (
+      {hasOptions(question) && !(reveal && type === 'headline') && (
         <ul className="tv-options">
           {config.options?.map((o) => (
             <li key={o.id} data-correct={reveal ? reveal.answer.optionId === o.id : undefined}>{o.text}</li>
