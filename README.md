@@ -16,6 +16,7 @@ Quizspel med tre vyer: deltagarnas mobiler, en TV-skärm och en spelledarvy på 
 - `supabase/migrations/` är databasen. Tabellerna går inte att nå direkt. Appen anropar funktioner som `player_answer` och `host_grade`, och de släpper aldrig ut facit förrän spelledaren visar det.
 - Skärmarna får en signal via Supabase Realtime när något ändras och frågar dessutom servern var 2,5:e sekund.
 - Ett quiz består av moment, och ett moment av frågor. Poängen sparas per person och följer med mellan momenten.
+- Suddig bild har en egen klocka på servern. En buzz stoppar den, och `player_buzz` avgör vem som var först. Spelledaren släpper den igen med `host_buzz_resume` eller delar ut poäng med `host_grade`.
 - En ny frågetyp läggs till i `src/questions.ts` och får sin vy i `AnswerForm.tsx`, `Tv.tsx` och `Editor.tsx`.
 
 ## Utveckling

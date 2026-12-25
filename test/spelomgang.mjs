@@ -1,4 +1,4 @@
-// Spelar en hel omgång i riktiga webbläsarfönster: spelledare, TV och fem mobiler, alla sju frågetyperna.
+// Spelar en hel omgång i riktiga webbläsarfönster: spelledare, TV och fem mobiler, alla tolv frågetyperna.
 // Kräver en lokal Postgres (PG_URL) och Playwright. Bilder sparas om BILDER=<mapp> anges.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -61,11 +61,39 @@ try {
   await host.getByLabel('Laget svarar').selectOption('oral')
   await host.getByLabel('Rätt svar').fill('Alla vann Eurovision')
   await add('Vems låt?')
+
+  // Nyhetsmomentet.
+  await host.getByRole('button', { name: 'Lägg till moment' }).click()
+  await host.getByLabel('Momentets namn').nth(1).fill('Nyheter')
+  const addNews = (name) => host.locator('.moment').nth(1).locator('.type-grid').getByRole('button', { name }).click()
+  await addNews('Suddig bild')
+  const picture = await host.screenshot({ type: 'jpeg' })
+  await host.getByLabel('Välj bild').setInputFiles(process.env.TESTBILD ?? { name: 'b.jpg', mimeType: 'image/jpeg', buffer: picture })
+  await host.getByAltText('Bilden i frågan').waitFor()
+  await host.getByLabel('Helt skarp efter').fill('20')
+  await host.getByLabel('Utelåsning vid fel svar').fill('3')
+  await host.getByLabel('Rätt svar').fill('Astrid Testsson')
+  await host.getByLabel('Fakta som visas med facit').fill('Hon blev först i världen med något påhittat.')
+  await host.getByLabel('Fotograf och licens').fill('Test Fotograf, CC BY 4.0')
+  await shot(host, 'redigera-bild')
+  await addNews('När hände det?')
+  await host.getByLabel('Rätt månad').fill('4')
+  await addNews('Sant eller påhittat?')
+  await host.getByLabel('Rubriken', { exact: true }).fill('Katt valdes till borgmästare')
+  await host.getByLabel('Påhittat').check()
+  await addNews('Fyll i rubriken')
+  await host.getByLabel('Rubriken, skriv').fill('Älg fastnade i ___ mitt i stan')
+  await host.getByText('Facit saknas').waitFor()
+  await host.getByLabel('Laget svarar').selectOption('written')
+  await host.getByLabel('Rätt svar').fill('gunga')
+  await addNews('Närmast vinner')
+  await host.getByLabel('Rätt siffra').fill('1250.5')
+  await host.getByLabel('Enhet').fill('km')
   await shot(host, 'redigera')
   await host.getByText('Sparat', { exact: true }).waitFor()
   await host.reload()
   await host.locator('.questions > li').first().waitFor()
-  assert.equal(await host.locator('.questions > li').count(), 7)
+  assert.equal(await host.locator('.questions > li').count(), 12)
   await host.getByRole('link', { name: '← Alla quiz' }).click()
   await host.getByRole('button', { name: 'Starta nytt spel' }).click()
   await host.waitForURL(/spel\//)
@@ -255,13 +283,131 @@ try {
     assert.match(await publicState(fn, { p_key: 'gissning', ...(fn === 'host_state' && { p_code: code }) }), /Fel spelledarkod/)
   }
 
+  // ------------------------------------------------ nyheter
+  await host.getByRole('button', { name: 'Starta Nyheter' }).click()
+  await tv.getByRole('heading', { name: 'Nyheter' }).waitFor()
+  await tv.locator('.team-card').nth(1).waitFor()
+  await host.getByRole('button', { name: 'Till första frågan' }).waitFor()
+  const score = async (p) => parseInt(await p.page.locator('.phone-top .score').textContent())
+  const before = new Map()
+  const news = { gul: [], bla: [] }
+  for (const p of phones) {
+    await p.page.getByText('Du är med i').waitFor()
+    news[await p.page.locator('main').getAttribute('data-team')].push(p)
+    before.set(p, await score(p))
+  }
+  const [g1, g2] = news.gul
+  const [b1] = news.bla
+  const gained = (p, n) => p.page.locator('.phone-top .score', { hasText: new RegExp(`^${before.get(p) + n} p$`) }).waitFor()
+  const blur = () => tv.locator('.blur-frame img').evaluate((el) => parseFloat(el.style.filter.slice(5)) || 0)
+
+  // 8. Suddig bild: buzz stoppar bilden, fel svar låser hela laget, rätt svar ger poäng.
+  await open(true)
+  await tv.getByAltText('Suddig bild').waitFor()
+  await g1.page.getByRole('button', { name: 'Buzza!' }).waitFor()
+  await shot(g1.page, 'mobil-buzzer')
+  await tv.waitForTimeout(1500)
+  const first = await blur()
+  await shot(tv, 'tv-suddig')
+  await tv.waitForTimeout(3500)
+  assert.ok(await blur() < first, 'bilden blir inte skarpare')
+  // Två lag trycker samtidigt: exakt ett kommer fram.
+  await Promise.all([g1, b1].map((p) => p.page.getByRole('button', { name: 'Buzza!' }).click()))
+  await tv.locator('.buzzed').waitFor()
+  await shot(tv, 'tv-buzz')
+  const [fast, slow, fastMate] = (await tv.locator('.buzzed').getAttribute('data-team')) === 'gul'
+    ? [g1, b1, g2] : [b1, g1, news.bla[1]]
+  await fast.page.getByText('Du buzzade!').waitFor()
+  await slow.page.getByText('buzzade först').waitFor()
+  await fastMate.page.getByText(`${fast.name} buzzade`).waitFor()
+  await shot(fast.page, 'mobil-buzzat')
+  const frozen = await blur()
+  await tv.waitForTimeout(700)
+  assert.equal(await blur(), frozen, 'bilden står inte still')
+  const during = await publicState('game_state', { p_code: code })
+  assert.ok(!/Testsson|Test Fotograf|först i världen/.test(during), 'facit läcker')
+  assert.match(await publicState('player_answer', {
+    p_token: token, p_question: JSON.parse(during).question.id, p_value: { text: 'x' },
+  }), /svara muntligt/)
+  await shot(host, 'spelledare-buzz')
+  await host.getByRole('button', { name: 'Fel, lås ute i 3 s' }).click()
+  await fastMate.page.locator('.buzzer[data-state=locked]').waitFor()
+  await shot(fastMate.page, 'mobil-last')
+  await shot(tv, 'tv-last')
+  // Spärren gäller på servern, även om någon går förbi appen.
+  const lockedToken = await fast.page.evaluate((c) => localStorage.getItem(`quiz-token-${c}`), code)
+  await publicState('player_buzz', { p_token: lockedToken, p_question: JSON.parse(during).question.id })
+  assert.equal(JSON.parse(await publicState('game_state', { p_code: code })).question.buzz.by, null)
+  await fastMate.page.getByRole('button', { name: 'Buzza!' }).waitFor()
+  await slow.page.getByRole('button', { name: 'Buzza!' }).click()
+  await host.getByRole('button', { name: 'Rätt svar' }).click()
+  await tv.getByText('Astrid Testsson').waitFor()
+  await tv.getByText('Foto: Test Fotograf').waitFor()
+  assert.equal(await blur(), 0)
+  await gained(slow, 1)
+  await gained(fast, 0)
+  await shot(tv, 'tv-bildfacit')
+
+  // 9. När hände det, i månader.
+  await open()
+  await g1.page.getByLabel('Månad').fill('4')
+  await send(g1.page)
+  await g1.page.getByText('Lagets svar').waitFor()
+  await b1.page.getByLabel('Månad').fill('9')
+  await send(b1.page)
+  await b1.page.getByText('Lagets svar').waitFor()
+  await close()
+  await reveal()
+  await tv.locator('.tv-answer', { hasText: 'April' }).waitFor()
+  await tv.locator('.tv-status li', { hasText: 'Lag Gul' }).getByText('+1').waitFor()
+
+  // 10. Sant eller påhittat.
+  await open()
+  await b1.page.getByText('Katt valdes till borgmästare').waitFor()
+  await b1.page.getByRole('button', { name: 'Påhittat' }).click()
+  await b1.page.getByText('Lagets svar').waitFor()
+  await g1.page.getByRole('button', { name: 'Sant' }).click()
+  await g1.page.getByText('Lagets svar').waitFor()
+  await shot(b1.page, 'mobil-sant')
+  await close()
+  await reveal()
+  await tv.locator('.tv-status li', { hasText: 'Lag Blå' }).getByText('+1').waitFor()
+  await shot(tv, 'tv-sant')
+
+  // 11. Fyll i rubriken, skriftligt.
+  await open()
+  await g1.page.getByLabel('Svar', { exact: true }).fill('Gunga')
+  await shot(tv, 'tv-rubrik')
+  await send(g1.page)
+  await g1.page.getByText('Lagets svar').waitFor()
+  await close()
+  await reveal()
+  await tv.locator('.headline mark', { hasText: 'gunga' }).waitFor()
+  await tv.locator('.tv-status li', { hasText: 'Lag Gul' }).getByText('+1').waitFor()
+
+  // 12. Närmast vinner, med svenskt decimalkomma och tusentalsmellanrum.
+  await open()
+  await g1.page.getByLabel('Gissning').fill('1 300,5')
+  await send(g1.page)
+  await g1.page.getByText('Lagets svar').waitFor()
+  await b1.page.getByLabel('Gissning').fill('tusen')
+  assert.ok(await b1.page.getByRole('button', { name: 'Skicka svaret' }).isDisabled())
+  await b1.page.getByLabel('Gissning').fill('1000')
+  await send(b1.page)
+  await b1.page.getByText('Lagets svar').waitFor()
+  await shot(b1.page, 'mobil-siffra')
+  await close()
+  await reveal()
+  await tv.locator('.tv-status li', { hasText: 'Lag Gul' }).getByText('+1').waitFor()
+  await shot(tv, 'tv-siffra')
+
   await host.getByRole('button', { name: 'Avsluta och visa slutställning' }).click()
   await tv.getByText('Slutställning').waitFor()
   await tv.waitForTimeout(900)
   await shot(tv, 'tv-slut')
   await gul.getByText('Du slutade på plats').waitFor()
   assert.deepEqual(problems, [])
-  console.log('OK: hel spelomgång med alla sju frågetyperna')
+  console.log('OK: hel spelomgång med alla tolv frågetyperna')
 } finally {
   await browser.close()
   await vite.close()

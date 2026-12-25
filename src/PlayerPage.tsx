@@ -1,7 +1,10 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import { rpc, store, useLive } from './api.ts'
 import { AnswerForm } from './AnswerForm.tsx'
+import { Buzzer } from './Blur.tsx'
+import { selfie } from './image.ts'
 import { describe, ranking } from './questions.ts'
+import { Headline } from './Headline.tsx'
 import type { GameState, PlayerState, Song } from './types.ts'
 import { Avatar, Message, useAction, useWakeLock } from './ui.tsx'
 
@@ -20,25 +23,6 @@ export function PlayerPage({ code }: { code: string }) {
 }
 
 // ---------------------------------------------------------------- gå med
-
-/** Beskär till en kvadrat och krymper, så att bilden går snabbt att skicka på mobilnät. */
-async function shrink(file: File): Promise<string> {
-  const url = URL.createObjectURL(file)
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    const side = Math.min(img.naturalWidth, img.naturalHeight)
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 640
-    canvas
-      .getContext('2d')!
-      .drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 640, 640)
-    return canvas.toDataURL('image/jpeg', 0.82)
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
 
 function SongFields({ song, onChange }: { song: Song; onChange: (s: Song) => void }) {
   return (
@@ -94,9 +78,7 @@ function Join({ code, onJoined }: { code: string; onJoined: (token: string) => v
           <input type="file" accept="image/*" capture="user"
             onChange={(e) => {
               const file = e.target.files?.[0]
-              if (file) void run(async () => setPhoto(await shrink(file).catch(() => {
-                throw new Error('Bilden gick inte att läsa. Ta en ny.')
-              })))
+              if (file) void run(async () => setPhoto(await selfie(file)))
             }} />
         </label>
         <label className="field">
@@ -183,7 +165,10 @@ function PlayerPhase({ state, token, refresh }: { state: PlayerState; token: str
         <p className="kicker">Fråga {question.number}</p>
         <h1>{question.prompt}</h1>
         {question.config.emoji && <p className="emoji">{question.config.emoji}</p>}
-        {me.respondentId ? (
+        {question.config.headline && <Headline text={question.config.headline} />}
+        {me.respondentId && question.buzz ? (
+          <Buzzer state={state} question={question} buzz={question.buzz} token={token} refresh={refresh} />
+        ) : me.respondentId ? (
           <AnswerForm key={question.id} state={state} question={question} token={token} refresh={refresh} />
         ) : (
           <p>Du är inte med i något lag. Säg till spelledaren.</p>

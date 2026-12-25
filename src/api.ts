@@ -66,17 +66,24 @@ export function useLive<T extends { rev: number }>(name: string, args: Record<st
   return { state, error, offline, gone, refresh }
 }
 
-const photos = new Map<string, Promise<string | null>>()
-
-export function loadPhoto(code: string, playerId: string): Promise<string | null> {
-  let photo = photos.get(playerId)
-  if (!photo) {
-    photo = rpc<string | null>('game_photo', { p_code: code, p_player: playerId })
-    photo.catch(() => photos.delete(playerId))
-    photos.set(playerId, photo)
+/** Hämtar varje bild en gång. Misslyckade försök och tomma svar sparas inte. */
+function imageLoader(fetch: (scope: string, id: string) => Promise<string | null>) {
+  const cache = new Map<string, Promise<string | null>>()
+  return (scope: string, id: string) => {
+    let image = cache.get(id)
+    if (!image) {
+      image = fetch(scope, id)
+      const forget = () => cache.delete(id)
+      image.then((data) => data === null && forget(), forget)
+      cache.set(id, image)
+    }
+    return image
   }
-  return photo
 }
+
+export const loadPhoto = imageLoader((code, id) => rpc('game_photo', { p_code: code, p_player: id }))
+export const loadGameImage = imageLoader((code, id) => rpc('game_image', { p_code: code, p_image: id }))
+export const loadAdminImage = imageLoader((key, id) => rpc('admin_image_get', { p_key: key, p_image: id }))
 
 /** localStorage kan vara avstängt i privat läge. */
 export const store = {

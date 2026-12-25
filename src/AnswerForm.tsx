@@ -1,6 +1,6 @@
 import { type PointerEvent, useRef, useState } from 'react'
 import { rpc } from './api.ts'
-import { describe, hasWrittenAnswer, sliderLabel, weekDates } from './questions.ts'
+import { describe, hasOptions, hasSlider, isOral, parseNumber, sliderLabel, weekDates } from './questions.ts'
 import type { AnswerValue, LiveQuestion, Option, PlayerState } from './types.ts'
 import { Avatar, useAction } from './ui.tsx'
 
@@ -10,10 +10,11 @@ export function AnswerForm({ state, question, token, refresh }: Props) {
   const { busy, error, run } = useAction()
   const sent = state.myAnswer
   const [draft, setDraft] = useState<AnswerValue>(sent?.value ?? {})
+  const [number, setNumber] = useState<string | null>(null)
   const { config, type } = question
   const inTeam = state.moment?.mode === 'team'
 
-  if (hasWrittenAnswer(type) && config.mode === 'oral') {
+  if (isOral(question)) {
     return <p className="oral"><span aria-hidden>🗣️</span>Svara högt. Spelledaren registrerar svaret.</p>
   }
 
@@ -40,12 +41,12 @@ export function AnswerForm({ state, question, token, refresh }: Props) {
     </button>
   )
 
-  if (type === 'choice' || type === 'whose') {
+  if (hasOptions(question) || type === 'whose') {
     const chosen = sent?.value.optionId ?? sent?.value.playerId
     return (
       <>
         <div className="options" data-count={config.options?.length}>
-          {type === 'choice'
+          {type !== 'whose'
             ? config.options?.map((o) => (
                 <button key={o.id} aria-pressed={chosen === o.id} disabled={busy}
                   onClick={() => void send({ optionId: o.id })}>{o.text}</button>
@@ -62,7 +63,7 @@ export function AnswerForm({ state, question, token, refresh }: Props) {
     )
   }
 
-  if (type === 'week') {
+  if (hasSlider(type)) {
     const min = config.min ?? 1
     const max = config.max ?? 53
     const value = draft.value ?? Math.round((min + max) / 2)
@@ -72,9 +73,9 @@ export function AnswerForm({ state, question, token, refresh }: Props) {
         <div className="slider">
           <output>
             {sliderLabel(config, value)}
-            {config.unit !== 'year' && <small>{weekDates(config.year ?? 2026, value)}</small>}
+            {(config.unit ?? 'week') === 'week' && <small>{weekDates(config.year ?? 2026, value)}</small>}
           </output>
-          <input type="range" min={min} max={max} value={value} aria-label={config.unit === 'year' ? 'Årtal' : 'Vecka'}
+          <input type="range" min={min} max={max} value={value} aria-label={{ year: 'Årtal', month: 'Månad', week: 'Vecka' }[config.unit ?? 'week']}
             onChange={(e) => setDraft({ value: Number(e.target.value) })} />
           <div className="slider-steps">
             <button onClick={() => step(-1)} aria-label="Ett steg tidigare">−</button>
@@ -98,6 +99,23 @@ export function AnswerForm({ state, question, token, refresh }: Props) {
         {sendButton({ order }, true)}
         {status}
       </>
+    )
+  }
+
+  if (type === 'number') {
+    const typed = number ?? (sent?.value.value?.toString().replace('.', ',') ?? '')
+    const value = parseNumber(typed)
+    return (
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (value !== null && !busy) void send({ value }) }}>
+        <label className="field">
+          {config.suffix ? `Gissning (${config.suffix})` : 'Gissning'}
+          <input className="number-input" value={typed} inputMode="decimal" maxLength={16} autoComplete="off" enterKeyHint="send"
+            onChange={(e) => setNumber(e.target.value)} />
+        </label>
+        {typed.trim() && value === null && <p className="hint">Skriv bara siffror, till exempel 1250 eller 12,5.</p>}
+        <button className="primary" disabled={busy || value === null}>{sent ? 'Ändra svaret' : 'Skicka svaret'}</button>
+        {status}
+      </form>
     )
   }
 

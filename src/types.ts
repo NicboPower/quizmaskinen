@@ -1,19 +1,31 @@
 export type Phase = 'lobby' | 'teams' | 'open' | 'closed' | 'reveal' | 'scores' | 'finished'
 
-export type QuestionType = 'artist_title' | 'week' | 'choice' | 'order' | 'emoji' | 'common' | 'whose'
+export type QuestionType =
+  | 'artist_title' | 'week' | 'choice' | 'order' | 'emoji' | 'common' | 'whose'
+  | 'blur' | 'when' | 'truth' | 'headline' | 'number'
 
 export type Option = { id: string; text: string }
 export type Song = { artist: string; title: string }
 
 /** Syns för deltagarna. */
 export type QuestionConfig = {
-  mode?: 'written' | 'oral'
+  /** 'options' finns bara för "Fyll i rubriken". */
+  mode?: 'written' | 'oral' | 'options'
   min?: number
   max?: number
-  unit?: 'week' | 'year'
+  unit?: 'week' | 'month' | 'year'
   year?: number
   options?: Option[]
   emoji?: string
+  /** Rubriken i "Fyll i rubriken" (luckan skrivs ___) och "Sant eller påhittat?". */
+  headline?: string
+  /** Det som räknas i "Närmast vinner", t.ex. "km". */
+  suffix?: string
+  imageId?: string
+  /** Sekunder tills bilden är helt skarp. */
+  seconds?: number
+  /** Så länge är laget utelåst efter fel svar. */
+  lockSeconds?: number
 }
 
 /** Det ett lag eller en deltagare skickar in. */
@@ -28,7 +40,14 @@ export type AnswerValue = {
 }
 
 /** Facit. Skickas till mobiler och TV först när spelledaren visar det. */
-export type CorrectAnswer = AnswerValue & { scoring?: 'closest' | 'within'; tolerance?: number }
+export type CorrectAnswer = AnswerValue & {
+  scoring?: 'closest' | 'within'
+  tolerance?: number
+  /** Visas på TV:n tillsammans med facit. */
+  fact?: string
+  /** Fotograf och licens. */
+  credit?: string
+}
 
 export type Media = { id: string; label: string; url: string }
 
@@ -37,6 +56,7 @@ export type QuestionSecret = {
   answer?: CorrectAnswer
   /** Låtlänkar. För "Sätt i ordning" är det också låtarna, i rätt ordning. */
   media?: Media[]
+  /** Källa eller anteckning. */
   note?: string
 }
 
@@ -65,7 +85,16 @@ export type Team = { id: string; name: string; color: string; playerIds: string[
 export type ResultDetail = Record<string, boolean>
 export type Result = { id: string; points: number; detail: ResultDetail | null }
 
-export type LiveQuestion = Omit<Question, 'secret'> & { number: number; answered: string[] }
+/** Läget för den suddiga bilden. Tider i millisekunder på bildens egen klocka, som står still efter en buzz. */
+export type Buzz = {
+  elapsed: number
+  running: boolean
+  by: string | null
+  playerId: string | null
+  locked: Record<string, number>
+}
+
+export type LiveQuestion = Omit<Question, 'secret'> & { number: number; answered: string[]; buzz: Buzz | null }
 
 export type GameState = {
   code: string
