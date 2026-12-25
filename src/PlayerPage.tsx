@@ -6,6 +6,7 @@ import { selfie } from './image.ts'
 import { describe, ranking } from './questions.ts'
 import { Headline } from './Headline.tsx'
 import type { GameState, PlayerState, Song } from './types.ts'
+import { useAutoReload } from './update.ts'
 import { Avatar, Message, useAction, useWakeLock } from './ui.tsx'
 
 export function PlayerPage({ code }: { code: string }) {
@@ -103,6 +104,7 @@ function Join({ code, onJoined }: { code: string; onJoined: (token: string) => v
 function Play({ code, token, onGone }: { code: string; token: string; onGone: () => void }) {
   const { state, error, offline, gone, refresh } = useLive<PlayerState>('player_state', { p_token: token }, code)
   useWakeLock()
+  useAutoReload(state?.question?.id)
 
   if (gone) {
     return (

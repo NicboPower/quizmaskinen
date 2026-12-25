@@ -4,10 +4,25 @@ import { Editor } from './Editor.tsx'
 import { HostGame } from './HostGame.tsx'
 import type { Quiz, QuizSummary } from './types.ts'
 import { useAction } from './ui.tsx'
+import { useNewVersion } from './update.ts'
 
 const KEY = 'quiz-spelledarkod'
 
 export function Host({ path }: { path: string[] }) {
+  const newer = useNewVersion()
+  return (
+    <>
+      {newer && (
+        <p className="update-bar" role="status">
+          En ny version av appen finns. <button onClick={() => location.reload()}>Ladda om</button>
+        </p>
+      )}
+      <HostPage path={path} />
+    </>
+  )
+}
+
+function HostPage({ path }: { path: string[] }) {
   const [key, setKey] = useState(() => store.get(KEY))
   if (!key) return <Login onKey={(k) => { store.set(KEY, k); setKey(k) }} />
   const [page, id] = path

@@ -200,6 +200,7 @@ button:disabled { opacity: .45; cursor: default; }
 .buzzed span { font-size: 2.2vw; font-weight: 600; }
 
 /* ------------------------------------------------ spelledare */
+.update-bar { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 8px 16px; background: var(--amber); color: #2b1d00; font-weight: 600; }
 .desk { min-height: 100dvh; background: var(--paper); padding: 20px clamp(16px, 3vw, 40px) 60px; }
 .desk > * { max-width: 1040px; margin-inline: auto; }
 .desk > button { display: flex; margin-left: max(0px, (100% - 1040px) / 2); }

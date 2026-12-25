@@ -5,11 +5,13 @@ import { BlurImage, TvBuzzStatus } from './Blur.tsx'
 import { Headline } from './Headline.tsx'
 import { describe, hasOptions, hasSlider, isOral, ranking, sliderLabel } from './questions.ts'
 import { type GameState, type LiveQuestion, respondentsOf } from './types.ts'
+import { useAutoReload } from './update.ts'
 import { Avatar, Message, playerUrl, TeamCards, useWakeLock } from './ui.tsx'
 
 export function Tv({ code }: { code: string }) {
   const { state, error, offline } = useLive<GameState>('game_state', { p_code: code }, code)
   useWakeLock()
+  useAutoReload(state?.question?.id)
   if (error) return <Message title={error.message} />
   if (!state) return <Message title={offline ? 'Ingen kontakt med servern' : 'Ansluter …'} />
   return (
