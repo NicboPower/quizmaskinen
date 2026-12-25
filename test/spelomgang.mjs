@@ -159,6 +159,7 @@ try {
   await close()
   await bla.getByText('Svaren är stängda').waitFor()
   await shot(host, 'spelledare-ratta')
+  assert.equal(await host.getByRole('link', { name: 'Spela i Spotify', exact: true }).getAttribute('href'), link)
   await reveal()
   await tv.getByText('+2').waitFor()
   await shot(tv, 'tv-facit')
