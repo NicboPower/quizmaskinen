@@ -5,6 +5,7 @@ import { Buzzer } from './Blur.tsx'
 import { selfie } from './image.ts'
 import { describe, ranking } from './questions.ts'
 import { Headline } from './Headline.tsx'
+import { Confetti } from './Stage.tsx'
 import type { GameState, PlayerState, Song } from './types.ts'
 import { useAutoReload } from './update.ts'
 import { Avatar, Message, Round, useAction, useWakeLock } from './ui.tsx'
@@ -221,7 +222,8 @@ function PlayerPhase({ state, token, refresh }: { state: PlayerState; token: str
   if (question && state.phase === 'reveal' && state.reveal) {
     const result = state.reveal.results.find((r) => r.id === me.respondentId)
     return (
-      <div className="stack center">
+      <div className="stack center verdict" data-right={!!result?.points}>
+        <Confetti trigger={result?.points ? question.id : null} />
         <p className="huge">{result?.points ? `+${result.points}` : '0'}</p>
         <h1>{result?.points ? 'Rätt!' : 'Inga poäng den här gången'}</h1>
         <p>Rätt svar: <strong>{describe(question, state.reveal.answer, state.players)}</strong></p>

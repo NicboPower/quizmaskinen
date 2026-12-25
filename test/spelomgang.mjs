@@ -484,7 +484,7 @@ try {
   await tv.getByText('Slutställning').waitFor()
   await tv.waitForTimeout(900)
   await shot(tv, 'tv-slut')
-  await gul.getByText('Du slutade på plats').waitFor()
+  await g1.page.getByText('Du slutade på plats').waitFor()
   assert.deepEqual(problems, [])
   console.log('OK: hel spelomgång med alla tolv frågetyperna')
 } finally {

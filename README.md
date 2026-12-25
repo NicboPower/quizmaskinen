@@ -19,6 +19,7 @@ Quizspel med tre vyer: deltagarnas mobiler, en TV-skärm och en spelledarvy på 
 - Varje deltagare har en fyrsiffrig kod som bara spelledaren ser. Med den kommer personen in från en annan mobil via `player_rejoin`.
 - Suddig bild har en egen klocka på servern. En buzz stoppar den, och `player_buzz` avgör vem som var först. Spelledaren släpper den igen med `host_buzz_resume` eller delar ut poäng med `host_grade`.
 - TV och mobiler laddar om sig själva när en ny version publicerats (`src/update.ts`). Spelledaren får en knapp.
+- TV:ns kulisser, ridå och övergångar finns i `src/Stage.tsx`. `useStage` håller kvar den gamla scenen tills ridån täcker skärmen. Övergångarna stängs av om datorn är inställd på minskad rörelse.
 - En ny frågetyp läggs till i `src/questions.ts` och får sin vy i `AnswerForm.tsx`, `Tv.tsx` och `Editor.tsx`.
 
 ## Utveckling

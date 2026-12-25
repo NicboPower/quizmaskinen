@@ -1,4 +1,5 @@
 import '@fontsource-variable/bricolage-grotesque'
+import '@fontsource/shrikhand/latin-400.css'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Host } from './Host.tsx'
