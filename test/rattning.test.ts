@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { newQuestion, parseMedia, suggest, textMatches, weekDates, withOrderItems } from '../src/questions.ts'
+import { formatNumber, newQuestion, parseMedia, parseNumber, suggest, textMatches, weekDates, withOrderItems } from '../src/questions.ts'
 import type { AnswerValue, CorrectAnswer, QuestionType } from '../src/types.ts'
 
 const respondents = [
@@ -65,4 +65,17 @@ test('ISO-veckor 2026', () => {
   assert.equal(weekDates(2026, 1), '29 dec–4 jan')
   assert.equal(weekDates(2026, 25), '15–21 juni')
   assert.equal(weekDates(2026, 53), '28 dec–3 jan')
+})
+
+test('siffror läses och visas på svenska', () => {
+  assert.equal(parseNumber('1 250,5'), 1250.5)
+  assert.equal(parseNumber('-3'), -3)
+  assert.equal(parseNumber('ungefär 5'), null)
+  assert.equal(parseNumber(''), null)
+  assert.equal(formatNumber(84.9, 'procent'), '84,9 procent')
+})
+
+test('närmast vinner och sant eller påhittat', () => {
+  assert.deepEqual(grade('number', { value: 84.9, scoring: 'closest' }, { value: 84 }, { value: 86 }), [{ correct: true }, { correct: false }])
+  assert.deepEqual(grade('truth', { optionId: 'false' }, { optionId: 'false' }, null), [{ correct: true }, { correct: false }])
 })

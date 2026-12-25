@@ -1,7 +1,9 @@
 import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
 import { useLive } from './api.ts'
-import { describe, ranking, sliderLabel } from './questions.ts'
+import { BlurImage, TvBuzzStatus } from './Blur.tsx'
+import { Headline } from './Headline.tsx'
+import { describe, hasOptions, hasSlider, isOral, ranking, sliderLabel } from './questions.ts'
 import { type GameState, type LiveQuestion, respondentsOf } from './types.ts'
 import { Avatar, Message, playerUrl, TeamCards, useWakeLock } from './ui.tsx'
 
@@ -58,13 +60,36 @@ function TvPhase({ state }: { state: GameState }) {
 function TvQuestion({ state, question }: { state: GameState; question: LiveQuestion }) {
   const { reveal, phase } = state
   const respondents = respondentsOf(state)
-  const { config, type } = question
+  const { config, type, buzz } = question
+  const oral = isOral(question)
+  if (buzz) {
+    const winner = respondents.find((r) => reveal?.results.some((x) => x.id === r.id && x.points > 0))
+    return (
+      <div className="tv-blur">
+        <BlurImage code={state.code} question={{ ...question, buzz }} sharp={!!reveal} />
+        <div>
+          <p className="kicker">{state.moment?.title}, fråga {question.number} av {state.moment?.questionCount}</p>
+          <h1>{question.prompt}</h1>
+          {reveal ? (
+            <>
+              <TvAnswer state={state} question={question} />
+              {winner
+                ? <div className="buzzed" data-team={winner.color ?? undefined}><strong>+1</strong><span>{winner.name}</span></div>
+                : <p className="lead">Ingen kom på det</p>}
+              <Fact state={state} />
+            </>
+          ) : <TvBuzzStatus state={state} buzz={buzz} />}
+        </div>
+      </div>
+    )
+  }
   return (
     <>
       <p className="kicker">{state.moment?.title}, fråga {question.number} av {state.moment?.questionCount}</p>
       <h1 className="tv-prompt">{question.prompt}</h1>
       {config.emoji && <p className="emoji">{config.emoji}</p>}
-      {type === 'choice' && (
+      {config.headline && <Headline text={config.headline} fill={reveal && type === 'headline' ? describe(question, reveal.answer, []) : undefined} />}
+      {hasOptions(question) && (
         <ul className="tv-options">
           {config.options?.map((o) => (
             <li key={o.id} data-correct={reveal ? reveal.answer.optionId === o.id : undefined}>{o.text}</li>
@@ -81,10 +106,11 @@ function TvQuestion({ state, question }: { state: GameState; question: LiveQuest
           ))}
         </ul>
       )}
-      {type === 'week' && !reveal && (
+      {hasSlider(type) && !reveal && (
         <p className="lead">{sliderLabel(config, config.min ?? 1)} till {sliderLabel(config, config.max ?? 53).toLowerCase()}</p>
       )}
-      {reveal && type !== 'choice' && <TvAnswer state={state} question={question} />}
+      {reveal && !hasOptions(question) && type !== 'headline' && <TvAnswer state={state} question={question} />}
+      <Fact state={state} />
       <ul className="tv-status">
         {respondents.map((r) => {
           const result = reveal?.results.find((x) => x.id === r.id)
@@ -94,17 +120,27 @@ function TvQuestion({ state, question }: { state: GameState; question: LiveQuest
               <strong>{r.name}</strong>
               {reveal ? (
                 <>
-                  <span>{describe(question, result?.value, state.players) || (config.mode === 'oral' ? 'Svarade muntligt' : 'Inget svar')}</span>
+                  <span>{describe(question, result?.value, state.players) || (oral ? 'Svarade muntligt' : 'Inget svar')}</span>
                   <b>{result?.points ? `+${result.points}` : '0'}</b>
                 </>
               ) : (
-                <span>{config.mode === 'oral' ? 'Svara högt' : answered ? 'Har svarat' : phase === 'closed' ? 'Inget svar' : 'Funderar …'}</span>
+                <span>{oral ? 'Svara högt' : answered ? 'Har svarat' : phase === 'closed' ? 'Inget svar' : 'Funderar …'}</span>
               )}
             </li>
           )
         })}
       </ul>
       {phase === 'closed' && <p className="stamp">Svaren är stängda</p>}
+    </>
+  )
+}
+
+function Fact({ state }: { state: GameState }) {
+  const { fact, credit } = state.reveal?.answer ?? {}
+  return (
+    <>
+      {fact && <p className="fact">{fact}</p>}
+      {credit && <p className="credit">Foto: {credit}</p>}
     </>
   )
 }

@@ -2,41 +2,78 @@ import type {
   AnswerValue, CorrectAnswer, GameState, Media, Question, QuestionConfig, QuestionType, Respondent, Result, ResultDetail,
 } from './types.ts'
 
-export const questionTypes: Record<QuestionType, { name: string; help: string; prompt: string }> = {
+export const questionTypes: Record<QuestionType, { name: string; help: string; prompt: string; group: 'Musik' | 'Nyheter och bilder' }> = {
   artist_title: {
+    group: 'Musik',
     name: 'Artist och titel',
     help: 'En låt spelas. Laget anger artist och titel, 1 poäng för vardera.',
     prompt: 'Vilken artist och låt hör ni?',
   },
   week: {
+    group: 'Musik',
     name: 'När kom den?',
     help: 'En låt spelas. Laget drar ett reglage till rätt vecka eller årtal.',
     prompt: 'Vilken vecka släpptes låten?',
   },
   choice: {
+    group: 'Musik',
     name: 'Alternativfråga',
     help: 'Fri fråga med 2 till 6 alternativ, till exempel "Vilken film?".',
     prompt: 'Vilken film är låten från?',
   },
   order: {
+    group: 'Musik',
     name: 'Sätt i ordning',
     help: 'Låtarna spelas i blandad ordning. Laget drar dem i släppordning.',
     prompt: 'Sätt låtarna i den ordning de släpptes, äldst först',
   },
-  emoji: { name: 'Emoji-låten', help: 'TV:n visar en låttitel som emojis.', prompt: 'Vilken låt är det?' },
+  emoji: { group: 'Musik', name: 'Emoji-låten', help: 'TV:n visar en låttitel som emojis.', prompt: 'Vilken låt är det?' },
   common: {
+    group: 'Musik',
     name: 'Gemensam nämnare',
     help: 'Flera låtar spelas. Laget svarar vad som förenar dem.',
     prompt: 'Vad har låtarna gemensamt?',
   },
   whose: {
+    group: 'Musik',
     name: 'Vems låt?',
     help: 'Spelar en låt som någon angav när de anslöt. Du väljer vems när frågan ska spelas.',
     prompt: 'Vems låt är det här?',
   },
+  blur: {
+    group: 'Nyheter och bilder',
+    name: 'Suddig bild',
+    help: 'Bilden blir skarpare och mobilen är buzzer. Den som buzzar svarar högt.',
+    prompt: 'Vem är på bilden?',
+  },
+  when: {
+    group: 'Nyheter och bilder',
+    name: 'När hände det?',
+    help: 'Laget drar ett reglage till rätt månad, vecka eller årtal.',
+    prompt: 'När hände det?',
+  },
+  truth: { group: 'Nyheter och bilder', name: 'Sant eller påhittat?', help: 'En märklig rubrik visas. Är den äkta?', prompt: 'Sant eller påhittat?' },
+  headline: {
+    group: 'Nyheter och bilder',
+    name: 'Fyll i rubriken',
+    help: 'Ett ord saknas i rubriken. Laget väljer bland alternativ eller skriver själv.',
+    prompt: 'Vilket ord saknas i rubriken?',
+  },
+  number: { group: 'Nyheter och bilder', name: 'Närmast vinner', help: 'Laget gissar en siffra. Närmast får poängen.', prompt: 'Hur många?' },
 }
 
-export const hasWrittenAnswer = (t: QuestionType) => t === 'artist_title' || t === 'emoji' || t === 'common'
+type Typed = { type: QuestionType; config: QuestionConfig }
+
+/** Frågor där svaret är text, skrivet i mobilen eller sagt högt. */
+export const hasTextAnswer = ({ type, config }: Typed) =>
+  type === 'artist_title' || type === 'emoji' || type === 'common' || (type === 'headline' && config.mode !== 'options')
+export const isOral = (q: Typed) => q.type === 'blur' || (hasTextAnswer(q) && q.config.mode === 'oral')
+export const hasOptions = ({ type, config }: Typed) =>
+  type === 'choice' || type === 'truth' || (type === 'headline' && config.mode === 'options')
+export const hasSlider = (t: QuestionType) => t === 'week' || t === 'when'
+
+export const DEFAULT_BLUR_SECONDS = 30
+export const DEFAULT_LOCK_SECONDS = 5
 
 /** Det som rättas var för sig. Varje rätt del ger 1 poäng. */
 export const gradedParts = (t: QuestionType): { key: string; label: string }[] =>
@@ -68,6 +105,24 @@ export function newQuestion(type: QuestionType): Question {
       return { ...base, config: { mode: 'written' }, secret: { answer: { text: '' }, media: media(3) } }
     case 'whose':
       return { ...base, config: {}, secret: {} }
+    case 'blur':
+      return { ...base, config: { seconds: DEFAULT_BLUR_SECONDS, lockSeconds: DEFAULT_LOCK_SECONDS }, secret: { answer: { text: '' } } }
+    case 'when':
+      return { ...base, config: { unit: 'month', year: 2026, min: 1, max: 12 }, secret: { answer: { scoring: 'closest', tolerance: 0 } } }
+    case 'truth':
+      return {
+        ...base,
+        config: { headline: '', options: [{ id: 'true', text: 'Sant' }, { id: 'false', text: 'Påhittat' }] },
+        secret: { answer: {} },
+      }
+    case 'headline':
+      return {
+        ...base,
+        config: { mode: 'options', headline: '', options: Array.from({ length: 4 }, () => ({ id: crypto.randomUUID(), text: '' })) },
+        secret: { answer: {} },
+      }
+    case 'number':
+      return { ...base, config: { suffix: '' }, secret: { answer: { scoring: 'closest', tolerance: 0 } } }
   }
 }
 
@@ -89,6 +144,9 @@ export function withOrderItems(q: Question, items: Media[]): Question {
   }
 }
 
+/** Luckan i en rubrik. */
+export const gap = /_{2,}/
+
 /** Det som saknas för att frågan ska gå att spela. */
 export function problems(q: Question): string[] {
   const out: string[] = []
@@ -96,11 +154,14 @@ export function problems(q: Question): string[] {
   const media = q.secret.media ?? []
   const answerMissing =
     (q.type === 'artist_title' && (!a.artist?.trim() || !a.title?.trim())) ||
-    (q.type === 'week' && a.value == null) ||
-    (q.type === 'choice' && !q.config.options?.some((o) => o.id === a.optionId)) ||
-    ((q.type === 'emoji' || q.type === 'common') && !a.text?.trim())
+    ((hasSlider(q.type) || q.type === 'number') && a.value == null) ||
+    (hasOptions(q) && !q.config.options?.some((o) => o.id === a.optionId)) ||
+    ((q.type === 'blur' || (hasTextAnswer(q) && q.type !== 'artist_title')) && !a.text?.trim())
   if (answerMissing) out.push('Facit saknas')
-  if (q.type === 'choice' && q.config.options?.some((o) => !o.text.trim())) out.push('Tomt alternativ')
+  if (hasOptions(q) && q.config.options?.some((o) => !o.text.trim())) out.push('Tomt alternativ')
+  if ((q.type === 'truth' || q.type === 'headline') && !q.config.headline?.trim()) out.push('Rubrik saknas')
+  else if (q.type === 'headline' && !gap.test(q.config.headline!)) out.push('Lucka (___) saknas')
+  if (q.type === 'blur' && !q.config.imageId) out.push('Bild saknas')
   if (q.type === 'order' && media.some((m) => !m.label.trim())) out.push('Låtnamn saknas')
   if (q.type === 'emoji' && !q.config.emoji?.trim()) out.push('Emojis saknas')
   if (media.some((m) => !m.url.trim())) out.push('Låtlänk saknas')
@@ -151,6 +212,9 @@ const spotify = (kind: string, id: string): ParsedMedia => ({
 // ---------------------------------------------------------------- veckor
 
 const months = ['jan', 'feb', 'mars', 'april', 'maj', 'juni', 'juli', 'aug', 'sep', 'okt', 'nov', 'dec']
+const longMonths = [
+  'Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli', 'Augusti', 'September', 'Oktober', 'November', 'December',
+]
 
 /** ISO-vecka som datum, t.ex. "1–7 juni". */
 export function weekDates(year: number, week: number): string {
@@ -165,7 +229,16 @@ export function weekDates(year: number, week: number): string {
     : `${monday.getUTCDate()} ${months[monday.getUTCMonth()]}–${end}`
 }
 
-export const sliderLabel = (c: QuestionConfig, v: number) => (c.unit === 'year' ? String(v) : `Vecka ${v}`)
+export const sliderLabel = (c: QuestionConfig, v: number) =>
+  c.unit === 'year' ? String(v) : c.unit === 'month' ? (longMonths[v - 1] ?? '') : `Vecka ${v}`
+
+/** Läser en siffra som den skrivs på svenska: "1 250,5". */
+export function parseNumber(s: string): number | null {
+  const cleaned = s.replace(/\s/g, '').replace(',', '.')
+  return /^[-−]?\d+(\.\d+)?$/.test(cleaned) ? Number(cleaned.replace('−', '-')) : null
+}
+export const formatNumber = (v: number, suffix?: string) =>
+  [v.toLocaleString('sv-SE', { maximumFractionDigits: 6 }), suffix?.trim()].filter(Boolean).join(' ')
 
 // ---------------------------------------------------------------- visa svar
 
@@ -183,13 +256,20 @@ export function describe(
     case 'artist_title':
       return [v.artist?.trim() || '?', v.title?.trim() || '?'].join(' – ')
     case 'week':
+    case 'when':
       return v.value == null ? '' : sliderLabel(q.config, v.value)
+    case 'number':
+      return v.value == null ? '' : formatNumber(v.value, q.config.suffix)
     case 'choice':
+    case 'truth':
       return option(v.optionId)
+    case 'headline':
+      return q.config.mode === 'options' ? option(v.optionId) : (variants(v.text)[0] ?? '')
     case 'order':
       return (v.order ?? []).map((id, i) => `${i + 1}. ${option(id)}`).join('  ')
     case 'emoji':
     case 'common':
+    case 'blur':
       return variants(v.text)[0] ?? ''
     case 'whose':
       return players.find((p) => p.id === v.playerId)?.name ?? ''
@@ -262,11 +342,22 @@ export function suggest({ question, correct, respondents, answers }: Grading): M
         case 'emoji':
         case 'common':
           return [r.id, { correct: textMatches(v?.text, correct.text) }]
+        case 'headline':
+          return [r.id, {
+            correct: question.config.mode === 'options'
+              ? !!v?.optionId && v.optionId === correct.optionId
+              : textMatches(v?.text, correct.text),
+          }]
+        case 'blur':
+          return [r.id, { correct: false }] // spelledaren avgör vid buzzen
         case 'choice':
+        case 'truth':
           return [r.id, { correct: !!v?.optionId && v.optionId === correct.optionId }]
         case 'order':
           return [r.id, { correct: !!v?.order && v.order.join() === correct.order?.join() }]
-        case 'week': {
+        case 'week':
+        case 'when':
+        case 'number': {
           const d = off(v)
           const ok = correct.scoring === 'within' ? d <= (correct.tolerance ?? 0) : d === closest
           return [r.id, { correct: Number.isFinite(d) && ok }]

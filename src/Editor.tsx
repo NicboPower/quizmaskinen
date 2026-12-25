@@ -1,8 +1,13 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { rpc } from './api.ts'
-import { hasWrittenAnswer, newQuestion, problems, questionTypes, weekDates, withOrderItems } from './questions.ts'
+import { AdminImage } from './Blur.tsx'
+import { photo } from './image.ts'
+import {
+  DEFAULT_BLUR_SECONDS, DEFAULT_LOCK_SECONDS, formatNumber, hasOptions, hasSlider, hasTextAnswer, newQuestion, problems, questionTypes,
+  sliderLabel, weekDates, withOrderItems,
+} from './questions.ts'
 import type { CorrectAnswer, Media, Moment, Question, QuestionConfig, QuestionType, Quiz } from './types.ts'
-import { Message } from './ui.tsx'
+import { Message, useAction } from './ui.tsx'
 
 type SaveStatus = 'saved' | 'waiting' | 'failed'
 
@@ -92,7 +97,7 @@ export function Editor({ adminKey, id }: { adminKey: string; id: string }) {
         </span>
       </header>
       {quiz.moments.map((m, i) => (
-        <MomentEditor key={m.id} moment={m} openId={openId} setOpenId={setOpenId}
+        <MomentEditor key={m.id} adminKey={adminKey} moment={m} openId={openId} setOpenId={setOpenId}
           onChange={(x) => setMoments(replaceAt(quiz.moments, i, x))}
           onMove={(d) => setMoments(moved(quiz.moments, i, i + d))}
           first={i === 0} last={i === quiz.moments.length - 1}
@@ -110,8 +115,8 @@ export function Editor({ adminKey, id }: { adminKey: string; id: string }) {
   )
 }
 
-function MomentEditor({ moment, onChange, onMove, onRemove, first, last, openId, setOpenId }: {
-  moment: Moment; onChange: (m: Moment) => void; onMove: (d: number) => void; onRemove: () => void
+function MomentEditor({ adminKey, moment, onChange, onMove, onRemove, first, last, openId, setOpenId }: {
+  adminKey: string; moment: Moment; onChange: (m: Moment) => void; onMove: (d: number) => void; onRemove: () => void
   first: boolean; last: boolean; openId: string | null; setOpenId: (id: string | null) => void
 }) {
   const { config, questions } = moment
@@ -176,21 +181,26 @@ function MomentEditor({ moment, onChange, onMove, onRemove, first, last, openId,
                   if (confirm(`Ta bort fråga ${i + 1}?`)) setQuestions(without(questions, i))
                 }}>Ta bort</button>
               </div>
-              {open && <QuestionEditor question={q} onChange={(x) => setQuestions(replaceAt(questions, i, x))} />}
+              {open && <QuestionEditor adminKey={adminKey} question={q} onChange={(x) => setQuestions(replaceAt(questions, i, x))} />}
             </li>
           )
         })}
       </ol>
       <div className="add-question">
         <h3>Lägg till fråga</h3>
-        <div className="type-grid">
-          {(Object.keys(questionTypes) as QuestionType[]).map((t) => (
-            <button key={t} onClick={() => add(t)}>
-              <strong>{questionTypes[t].name}</strong>
-              <small>{questionTypes[t].help}</small>
-            </button>
-          ))}
-        </div>
+        {(['Musik', 'Nyheter och bilder'] as const).map((group) => (
+          <section key={group}>
+            <h4>{group}</h4>
+            <div className="type-grid">
+              {(Object.keys(questionTypes) as QuestionType[]).filter((t) => questionTypes[t].group === group).map((t) => (
+                <button key={t} onClick={() => add(t)}>
+                  <strong>{questionTypes[t].name}</strong>
+                  <small>{questionTypes[t].help}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
     </section>
   )
@@ -200,7 +210,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return <label className="field">{label}{children}{hint && <small>{hint}</small>}</label>
 }
 
-function QuestionEditor({ question: q, onChange }: { question: Question; onChange: (q: Question) => void }) {
+function QuestionEditor({ adminKey, question: q, onChange }: { adminKey: string; question: Question; onChange: (q: Question) => void }) {
   const { config, secret } = q
   const answer = secret.answer ?? {}
   const media = secret.media ?? []
@@ -215,9 +225,35 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
         <input value={q.prompt} maxLength={200} onChange={(e) => onChange({ ...q, prompt: e.target.value })} />
       </Field>
 
-      {hasWrittenAnswer(q.type) && (
+      {q.type === 'blur' && (
+        <>
+          <ImagePicker adminKey={adminKey} id={config.imageId} onChange={(imageId) => setConfig({ imageId })} />
+          <div className="row fields">
+            <Field label="Helt skarp efter" hint="sekunder">
+              <input type="number" min={5} max={300} value={config.seconds ?? ''} placeholder={String(DEFAULT_BLUR_SECONDS)}
+                onChange={(e) => setConfig({ seconds: number(e.target.value) })} />
+            </Field>
+            <Field label="Utelåsning vid fel svar" hint="sekunder, gäller hela laget">
+              <input type="number" min={0} max={120} value={config.lockSeconds ?? ''} placeholder={String(DEFAULT_LOCK_SECONDS)}
+                onChange={(e) => setConfig({ lockSeconds: number(e.target.value) })} />
+            </Field>
+          </div>
+        </>
+      )}
+
+      {(q.type === 'truth' || q.type === 'headline') && (
+        <Field label={q.type === 'truth' ? 'Rubriken' : 'Rubriken, skriv ___ där ordet saknas'}>
+          <input value={config.headline ?? ''} maxLength={200} onChange={(e) => setConfig({ headline: e.target.value })} />
+        </Field>
+      )}
+
+      {(hasTextAnswer(q) || q.type === 'headline') && (
         <Field label="Laget svarar">
-          <select value={config.mode} onChange={(e) => setConfig({ mode: e.target.value as 'written' | 'oral' })}>
+          <select value={config.mode} onChange={(e) => {
+            const mode = e.target.value as QuestionConfig['mode']
+            setConfig({ mode, ...(mode === 'options' && !config.options && { options: newQuestion('headline').config.options }) })
+          }}>
+            {q.type === 'headline' && <option value="options">Väljer bland alternativ</option>}
             <option value="written">Skriftligt i mobilen</option>
             <option value="oral">Muntligt</option>
           </select>
@@ -234,25 +270,26 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
       {q.type === 'emoji' && (
         <Field label="Emojis"><input className="emoji-input" value={config.emoji ?? ''} onChange={(e) => setConfig({ emoji: e.target.value })} /></Field>
       )}
-      {(q.type === 'emoji' || q.type === 'common') && (
+      {(q.type === 'blur' || (hasTextAnswer(q) && q.type !== 'artist_title')) && (
         <Field label="Rätt svar" hint="Flera godkända svar skiljs åt med semikolon. Det första visas på TV:n.">
           <input value={answer.text ?? ''} onChange={(e) => setAnswer({ text: e.target.value })} />
         </Field>
       )}
 
-      {q.type === 'week' && (
+      {hasSlider(q.type) && (
         <>
           <div className="row fields">
             <Field label="Reglaget visar">
               <select value={config.unit} onChange={(e) => {
-                const week = e.target.value === 'week'
+                const unit = e.target.value as 'week' | 'month' | 'year'
                 onChange({
                   ...q,
-                  prompt: q.prompt === questionTypes.week.prompt && !week ? 'Vilket år släpptes låten?' : q.prompt,
-                  config: week ? { unit: 'week', year: 2026, min: 1, max: 53 } : { unit: 'year', min: 1960, max: 2026 },
+                  prompt: q.prompt === questionTypes.week.prompt && unit === 'year' ? 'Vilket år släpptes låten?' : q.prompt,
+                  config: unit === 'year' ? { unit, min: 1960, max: 2026 } : { unit, year: config.year ?? 2026, min: 1, max: unit === 'week' ? 53 : 12 },
                   secret: { ...secret, answer: { ...answer, value: undefined } },
                 })
               }}>
+                <option value="month">Månader</option>
                 <option value="week">Veckor</option>
                 <option value="year">Årtal</option>
               </select>
@@ -264,8 +301,9 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
             <Field label="Till"><input type="number" value={config.max ?? ''} onChange={(e) => setConfig({ max: number(e.target.value) })} /></Field>
           </div>
           <div className="row fields">
-            <Field label={config.unit === 'week' ? 'Rätt vecka' : 'Rätt årtal'}
-              hint={config.unit === 'week' && answer.value ? weekDates(config.year ?? 2026, answer.value) : undefined}>
+            <Field label={{ week: 'Rätt vecka', month: 'Rätt månad (1–12)', year: 'Rätt årtal' }[config.unit ?? 'week']}
+              hint={!answer.value || config.unit === 'year' ? undefined
+                : config.unit === 'month' ? sliderLabel(config, answer.value) : weekDates(config.year ?? 2026, answer.value)}>
               <input type="number" min={config.min} max={config.max} value={answer.value ?? ''}
                 onChange={(e) => setAnswer({ value: number(e.target.value) })} />
             </Field>
@@ -276,7 +314,7 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
               </select>
             </Field>
             {answer.scoring === 'within' && (
-              <Field label="Marginal" hint={config.unit === 'week' ? 'veckor åt varje håll' : 'år åt varje håll'}>
+              <Field label="Marginal" hint={{ week: 'veckor', month: 'månader', year: 'år' }[config.unit ?? 'week'] + ' åt varje håll'}>
                 <input type="number" min={0} value={answer.tolerance ?? 0} onChange={(e) => setAnswer({ tolerance: number(e.target.value) ?? 0 })} />
               </Field>
             )}
@@ -284,7 +322,30 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
         </>
       )}
 
-      {q.type === 'choice' && (
+      {q.type === 'number' && (
+        <div className="row fields">
+          <Field label="Rätt siffra" hint={answer.value == null ? undefined : formatNumber(answer.value, config.suffix)}>
+            <input type="number" step="any" value={answer.value ?? ''} onChange={(e) => setAnswer({ value: number(e.target.value) })} />
+          </Field>
+          <Field label="Enhet" hint="till exempel km eller procent">
+            <input value={config.suffix ?? ''} maxLength={20} onChange={(e) => setConfig({ suffix: e.target.value })} />
+          </Field>
+        </div>
+      )}
+
+      {q.type === 'truth' && (
+        <fieldset>
+          <legend>Rubriken är</legend>
+          {config.options?.map((o) => (
+            <label key={o.id} className="owner">
+              <input type="radio" name={`correct-${q.id}`} checked={answer.optionId === o.id} onChange={() => setAnswer({ optionId: o.id })} />
+              {o.text}
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      {hasOptions(q) && q.type !== 'truth' && (
         <fieldset>
           <legend>Alternativ, markera det rätta</legend>
           {config.options?.map((o, i) => (
@@ -310,7 +371,23 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
         </fieldset>
       )}
 
-      {q.type !== 'order' && q.type !== 'whose' && (
+      {questionTypes[q.type].group === 'Nyheter och bilder' && (
+        <>
+          <Field label="Fakta som visas med facit">
+            <textarea rows={2} maxLength={300} value={answer.fact ?? ''} onChange={(e) => setAnswer({ fact: e.target.value })} />
+          </Field>
+          {q.type === 'blur' && (
+            <Field label="Fotograf och licens" hint="Visas med facit. Krävs för de flesta fria bilder.">
+              <input value={answer.credit ?? ''} maxLength={160} onChange={(e) => setAnswer({ credit: e.target.value })} />
+            </Field>
+          )}
+          <Field label="Källa eller anteckning, syns bara för dig">
+            <input value={secret.note ?? ''} maxLength={500} onChange={(e) => onChange({ ...q, secret: { ...secret, note: e.target.value } })} />
+          </Field>
+        </>
+      )}
+
+      {questionTypes[q.type].group === 'Musik' && q.type !== 'order' && q.type !== 'whose' && (
         <fieldset>
           <legend>Musik</legend>
           <p className="hint">I Spotify: högerklicka på låten, välj Dela och Kopiera låtlänk. Klistra in den här. Bara du ser länkarna.</p>
@@ -322,6 +399,21 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
         <p className="hint">Inget att fylla i. När frågan ska spelas väljer du bland låtarna som deltagarna angav när de anslöt. Låtägarens eget lag får inga poäng, eftersom de vet svaret.</p>
       )}
     </div>
+  )
+}
+
+function ImagePicker({ adminKey, id, onChange }: { adminKey: string; id?: string; onChange: (id: string) => void }) {
+  const { busy, error, run } = useAction()
+  return (
+    <fieldset>
+      <legend>Bild</legend>
+      {id && <AdminImage adminKey={adminKey} id={id} />}
+      <input type="file" accept="image/*" aria-label="Välj bild" disabled={busy} onChange={(e) => {
+        const file = e.target.files?.[0]
+        if (file) void run(async () => onChange(await rpc<string>('admin_image_save', { p_key: adminKey, p_data: await photo(file) })))
+      }} />
+      {error && <p className="error" role="alert">{error}</p>}
+    </fieldset>
   )
 }
 

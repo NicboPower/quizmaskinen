@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { rpc, useLive } from './api.ts'
-import { describe, gradedParts, hasWrittenAnswer, parseMedia, problems, questionTypes, ranking, suggest, toResult } from './questions.ts'
+import { AdminImage, HostBuzz } from './Blur.tsx'
+import { Headline } from './Headline.tsx'
+import { describe, gradedParts, isOral, parseMedia, problems, questionTypes, ranking, suggest, toResult } from './questions.ts'
 import { type HostState, type Media, type Moment, type Question, type Quiz, type ResultDetail, respondentsOf } from './types.ts'
 import { Avatar, Message, playerUrl, useAction } from './ui.tsx'
 
@@ -100,7 +102,7 @@ export function HostGame({ adminKey, code }: { adminKey: string; code: string })
 
         <section className="stage">
           {shown && shownMoment ? (
-            <QuestionStage key={shown.id} question={shown} moment={shownMoment} state={state} busy={busy} call={call}
+            <QuestionStage key={shown.id} adminKey={adminKey} question={shown} moment={shownMoment} state={state} busy={busy} call={call}
               preview={preview !== null} closePreview={() => setPreview(null)}
               needsTeams={shownMoment.mode === 'team' && (state.moment?.id !== shownMoment.id || !state.teams.length)}
               after={<>{showScores}{forward}</>} />
@@ -200,8 +202,8 @@ function Players({ state, busy, call }: { state: HostState; busy: boolean; call:
 
 // ---------------------------------------------------------------- en fråga
 
-function QuestionStage({ question: q, moment, state, busy, call, preview, closePreview, needsTeams, after }: {
-  question: Question; moment: Moment; state: HostState; busy: boolean; call: Call
+function QuestionStage({ adminKey, question: q, moment, state, busy, call, preview, closePreview, needsTeams, after }: {
+  adminKey: string; question: Question; moment: Moment; state: HostState; busy: boolean; call: Call
   preview: boolean; closePreview: () => void; needsTeams: boolean; after: React.ReactNode
 }) {
   const played = state.played.find((p) => p.questionId === q.id)
@@ -219,15 +221,18 @@ function QuestionStage({ question: q, moment, state, busy, call, preview, closeP
     ...(state.phase === 'reveal' ? state.answers.find((a) => a.id === id)?.detail : null),
     ...overrides[id],
   })
-  const oral = hasWrittenAnswer(q.type) && q.config.mode === 'oral'
+  const oral = isOral(q)
+  const live = state.question?.id === q.id ? state.question : null
+  /** Suddig bild spelas i ett svep: buzzarna avgör, och svaren stängs aldrig för sig. */
+  const buzzing = phase === 'open' && live?.buzz ? { live, buzz: live.buzz } : null
 
   const open = async () => {
     if (played?.revealed && !confirm('Frågan är redan spelad. Spela den igen? Poängen för den räknas då om.')) return
     setOverrides({})
     if (await call('host_phase', { p_phase: 'open', p_question: q.id, p_player: q.type === 'whose' ? owner : null })) closePreview()
   }
-  const grade = async () => {
-    const results = respondents.map((r) => toResult(r.id, detail(r.id)))
+  const grade = async (marks = detail) => {
+    const results = respondents.map((r) => toResult(r.id, marks(r.id)))
     if (await call('host_grade', { p_question: q.id, p_results: results })) setOverrides({})
   }
   const song = ownerId ? state.songs[ownerId] : undefined
@@ -242,6 +247,8 @@ function QuestionStage({ question: q, moment, state, busy, call, preview, closeP
       <p className="kicker">{moment.title}, {questionTypes[q.type].name.toLowerCase()}</p>
       <h2>{q.prompt}</h2>
       {q.config.emoji && <p className="emoji">{q.config.emoji}</p>}
+      {q.config.headline && <Headline text={q.config.headline} />}
+      {q.config.imageId && <AdminImage adminKey={adminKey} id={q.config.imageId} />}
       {preview && missing.length > 0 && <p className="missing">{missing.join(', ')}</p>}
 
       {q.type === 'whose' && preview && (
@@ -267,7 +274,21 @@ function QuestionStage({ question: q, moment, state, busy, call, preview, closeP
         <p className="facit"><span>Facit</span> <strong>{describe(q, correct, state.players)}</strong> <small>Eget lag får inga poäng</small></p>
       )}
 
-      {phase !== 'preview' && (
+      {(q.secret.answer?.fact || q.secret.note) && (
+        <div className="host-notes">
+          {q.secret.answer?.fact && <p>{q.secret.answer.fact}</p>}
+          {q.secret.note && <Note text={q.secret.note} />}
+        </div>
+      )}
+
+      {buzzing && (
+        <HostBuzz state={state} question={buzzing.live} buzz={buzzing.buzz} busy={busy}
+          onRight={(winner) => void grade((id) => ({ correct: id === winner }))}
+          onResume={(lock) => void call('host_buzz_resume', { p_question: q.id, p_lock: lock })}
+          onGiveUp={() => void grade(() => ({ correct: false }))} />
+      )}
+
+      {phase !== 'preview' && !buzzing && (
         <table className="answers">
           <tbody>
             {respondents.map((r) => {
@@ -315,7 +336,7 @@ function QuestionStage({ question: q, moment, state, busy, call, preview, closeP
           <button className="primary" disabled={busy} onClick={() => void call('host_phase', { p_phase: 'closed' })}>Stäng svaren</button>
         )}
         {phase === 'closed' && <button disabled={busy} onClick={() => void open()}>Öppna svaren igen</button>}
-        {(phase === 'closed' || (phase === 'open' && oral)) && (
+        {(phase === 'closed' || (phase === 'open' && oral && !buzzing)) && (
           <button className="primary" disabled={busy} onClick={() => void grade()}>Dela ut poäng och visa facit</button>
         )}
         {phase === 'reveal' && Object.keys(overrides).length > 0 && (
@@ -324,6 +345,16 @@ function QuestionStage({ question: q, moment, state, busy, call, preview, closeP
         {phase === 'reveal' && after}
       </div>
     </>
+  )
+}
+
+/** Adresser i anteckningen blir länkar. */
+function Note({ text }: { text: string }) {
+  return (
+    <p className="note">
+      {text.split(/(https?:\/\/\S+)/).map((part, i) =>
+        i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer">{part.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}</a> : part)}
+    </p>
   )
 }
 
