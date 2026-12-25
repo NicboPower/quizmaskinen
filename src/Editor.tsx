@@ -100,24 +100,24 @@ export function Editor({ adminKey, id }: { adminKey: string; id: string }) {
         <MomentEditor key={m.id} adminKey={adminKey} moment={m} openId={openId} setOpenId={setOpenId}
           onChange={(x) => setMoments(replaceAt(quiz.moments, i, x))}
           onMove={(d) => setMoments(moved(quiz.moments, i, i + d))}
-          first={i === 0} last={i === quiz.moments.length - 1}
+          number={i + 1} first={i === 0} last={i === quiz.moments.length - 1}
           onRemove={() => {
-            if (!m.questions.length || confirm(`Ta bort momentet "${m.title}" och dess ${m.questions.length} frågor?`)) {
+            if (!m.questions.length || confirm(`Ta bort deltävlingen "${m.title}" och dess ${m.questions.length} frågor?`)) {
               setMoments(without(quiz.moments, i))
             }
           }} />
       ))}
       <button onClick={() => setMoments([...quiz.moments, {
-        id: crypto.randomUUID(), kind: 'questions', title: 'Nytt moment', mode: 'team',
-        config: { teamMethod: 'random', teamCount: 2 }, questions: [],
-      }])}>Lägg till moment</button>
+        id: crypto.randomUUID(), kind: 'questions', title: `Deltävling ${quiz.moments.length + 1}`, mode: 'team',
+        config: { teamCount: 2 }, questions: [],
+      }])}>Lägg till deltävling</button>
     </main>
   )
 }
 
-function MomentEditor({ adminKey, moment, onChange, onMove, onRemove, first, last, openId, setOpenId }: {
+function MomentEditor({ adminKey, moment, onChange, onMove, onRemove, number, first, last, openId, setOpenId }: {
   adminKey: string; moment: Moment; onChange: (m: Moment) => void; onMove: (d: number) => void; onRemove: () => void
-  first: boolean; last: boolean; openId: string | null; setOpenId: (id: string | null) => void
+  number: number; first: boolean; last: boolean; openId: string | null; setOpenId: (id: string | null) => void
 }) {
   const { config, questions } = moment
   const setQuestions = (q: Question[]) => onChange({ ...moment, questions: q })
@@ -129,40 +129,36 @@ function MomentEditor({ adminKey, moment, onChange, onMove, onRemove, first, las
   return (
     <section className="moment">
       <div className="moment-head">
-        <input className="title-input" aria-label="Momentets namn" value={moment.title} maxLength={60}
+        <span className="number">{number}.</span>
+        <input className="title-input" aria-label="Deltävlingens namn" value={moment.title} maxLength={60}
           onChange={(e) => onChange({ ...moment, title: e.target.value })} />
-        <button className="plain" disabled={first} onClick={() => onMove(-1)} aria-label="Flytta upp momentet">↑</button>
-        <button className="plain" disabled={last} onClick={() => onMove(1)} aria-label="Flytta ner momentet">↓</button>
-        <button className="plain danger" onClick={onRemove}>Ta bort momentet</button>
+        <button className="plain" disabled={first} onClick={() => onMove(-1)} aria-label="Flytta upp deltävlingen">↑</button>
+        <button className="plain" disabled={last} onClick={() => onMove(1)} aria-label="Flytta ner deltävlingen">↓</button>
+        <button className="plain danger" onClick={onRemove}>Ta bort deltävlingen</button>
       </div>
       <div className="row fields">
         <label className="field">
-          Tävlar
+          Tävlingsform
           <select value={moment.mode} onChange={(e) => onChange({ ...moment, mode: e.target.value as Moment['mode'] })}>
-            <option value="team">I lag</option>
-            <option value="individual">Individuellt</option>
+            <option value="team">Lag</option>
+            <option value="individual">Individuell</option>
           </select>
         </label>
         {moment.mode === 'team' && (
-          <>
-            <label className="field">
-              Lagindelning
-              <select value={config.teamMethod ?? 'random'}
-                onChange={(e) => onChange({ ...moment, config: { ...config, teamMethod: e.target.value as 'random' | 'manual' } })}>
-                <option value="random">Appen slumpar</option>
-                <option value="manual">Spelledaren väljer</option>
-              </select>
-            </label>
-            <label className="field">
-              Antal lag
-              <select value={config.teamCount ?? 2}
-                onChange={(e) => onChange({ ...moment, config: { ...config, teamCount: Number(e.target.value) } })}>
-                {[2, 3, 4, 5, 6].map((n) => <option key={n}>{n}</option>)}
-              </select>
-            </label>
-          </>
+          <label className="field">
+            Antal lag
+            <select value={config.teamCount ?? 2}
+              onChange={(e) => onChange({ ...moment, config: { ...config, teamCount: Number(e.target.value) } })}>
+              {[2, 3, 4, 5, 6].map((n) => <option key={n}>{n}</option>)}
+            </select>
+          </label>
         )}
       </div>
+      <p className="hint">
+        {moment.mode === 'team'
+          ? 'Nya lag slumpas när deltävlingen startar. Alla i laget får lagets poäng och tar dem med sig till nästa deltävling.'
+          : 'Var och en svarar för sig och tar med sig poängen till nästa deltävling.'}
+      </p>
       <ol className="questions">
         {questions.map((q, i) => {
           const open = openId === q.id

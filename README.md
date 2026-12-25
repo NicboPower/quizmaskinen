@@ -15,9 +15,11 @@ Quizspel med tre vyer: deltagarnas mobiler, en TV-skärm och en spelledarvy på 
 - `src/` är webbsidan (React). Den publiceras på GitHub Pages när något läggs in på `main`.
 - `supabase/migrations/` är databasen. Tabellerna går inte att nå direkt. Appen anropar funktioner som `player_answer` och `host_grade`, och de släpper aldrig ut facit förrän spelledaren visar det.
 - Skärmarna får en signal via Supabase Realtime när något ändras och frågar dessutom servern var 2,5:e sekund.
-- Ett quiz består av moment, och ett moment av frågor. Poängen sparas per person och följer med mellan momenten.
+- Ett quiz består av deltävlingar (tabellen `quiz.moment`), och en deltävling av frågor. Varje deltävling är lag eller individuell. En lagtävling börjar med att `host_teams` slumpar nya lag, helst med andra lagkamrater än tidigare. Poängen sparas per person och följer med mellan deltävlingarna.
+- Varje deltagare har en fyrsiffrig kod som bara spelledaren ser. Med den kommer personen in från en annan mobil via `player_rejoin`.
 - Suddig bild har en egen klocka på servern. En buzz stoppar den, och `player_buzz` avgör vem som var först. Spelledaren släpper den igen med `host_buzz_resume` eller delar ut poäng med `host_grade`.
 - TV och mobiler laddar om sig själva när en ny version publicerats (`src/update.ts`). Spelledaren får en knapp.
+- TV:ns kulisser, ridå och övergångar finns i `src/Stage.tsx`. `useStage` håller kvar den gamla scenen tills ridån täcker skärmen. Övergångarna stängs av om datorn är inställd på minskad rörelse.
 - En ny frågetyp läggs till i `src/questions.ts` och får sin vy i `AnswerForm.tsx`, `Tv.tsx` och `Editor.tsx`.
 
 ## Utveckling

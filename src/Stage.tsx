@@ -20,9 +20,10 @@ function cueBetween(prev: GameState, next: GameState): Cue | null {
   if (next.moment && (next.phase === 'teams' || prev.moment?.id !== next.moment.id)) {
     return {
       kind: 'curtain',
-      label: 'Härnäst',
+      label: next.moment.count > 1 && next.moment.number === next.moment.count
+        ? 'Sista deltävlingen' : `Deltävling ${next.moment.number} av ${next.moment.count}`,
       title: next.moment.title,
-      note: next.moment.mode === 'team' ? 'Lagtävling' : 'Alla mot alla',
+      note: next.moment.mode === 'team' ? 'Nya lag lottas' : 'Alla mot alla',
     }
   }
   return { kind: 'wipe', title: next.question ? `Fråga ${next.question.number}` : 'Ställningen' }

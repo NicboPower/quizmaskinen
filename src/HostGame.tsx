@@ -44,7 +44,7 @@ export function HostGame({ adminKey, code }: { adminKey: string; code: string })
   const startMoment = (m: Moment) => {
     setPreview(null)
     return m.mode === 'team'
-      ? call('host_teams', { p_moment: m.id, p_count: m.config.teamCount ?? 2, p_random: m.config.teamMethod !== 'manual' })
+      ? call('host_teams', { p_moment: m.id, p_count: m.config.teamCount ?? 2 })
       : call('host_phase', { p_phase: 'teams', p_moment: m.id })
   }
 
@@ -74,10 +74,11 @@ export function HostGame({ adminKey, code }: { adminKey: string; code: string })
       {error && <p className="error" role="alert">{error}</p>}
 
       <div className="host-grid">
-        <nav className="run-order" aria-label="Körordning">
-          {quiz.moments.map((m) => (
+        <nav className="run-order" aria-label="Deltävlingar">
+          {quiz.moments.map((m, i) => (
             <section key={m.id}>
-              <h2>{m.title}</h2>
+              <h2>{i + 1}. {m.title}</h2>
+              <p>{m.mode === 'team' ? 'Lagtävling' : 'Individuell'}</p>
               <ol>
                 {m.questions.map((q) => (
                   <li key={q.id}>
@@ -93,8 +94,8 @@ export function HostGame({ adminKey, code }: { adminKey: string; code: string })
               </ol>
               <button className="plain" disabled={busy || !state.players.length} onClick={() => {
                 const started = state.moment?.id === m.id && state.teams.length > 0
-                if (!started || confirm('Göra om lagen? Poäng som redan delats ut ligger kvar på personerna.')) void startMoment(m)
-              }}>{m.mode === 'team' ? (state.moment?.id === m.id ? 'Gör om lagen' : 'Dela in lag') : 'Visa momentet'}</button>
+                if (!started || confirm('Slumpa nya lag? Poäng som redan delats ut ligger kvar på personerna.')) void startMoment(m)
+              }}>{m.mode === 'team' ? (state.moment?.id === m.id ? 'Slumpa nya lag' : 'Starta deltävlingen') : 'Starta deltävlingen'}</button>
             </section>
           ))}
           <a href={`#/spelledare/quiz/${quiz.id}`}>Redigera frågorna</a>
@@ -139,7 +140,7 @@ function Teams({ state, busy, call, next }: { state: HostState; busy: boolean; c
   }
   return (
     <>
-      <h2>Lagen</h2>
+      <h2>Lagen i {state.moment?.title}</h2>
       <table className="team-table">
         <tbody>
           {state.players.map((p) => {
@@ -160,14 +161,22 @@ function Teams({ state, busy, call, next }: { state: HostState; busy: boolean; c
         </tbody>
       </table>
       <div className="actions">
-        <button disabled={busy} onClick={() => void call('host_teams', { p_moment: state.moment!.id, p_count: state.teams.length, p_random: true })}>Slumpa om</button>
+        <button disabled={busy} onClick={() => void call('host_teams', { p_moment: state.moment!.id, p_count: state.teams.length })}>Slumpa om</button>
         {next}
       </div>
     </>
   )
 }
 
+/** Ställningen med deltagarkoder. Poängen går att ändra när som helst, oavsett vad som visas på TV:n. */
 function Players({ state, busy, call }: { state: HostState; busy: boolean; call: Call }) {
+  const [amount, setAmount] = useState(1)
+  const adjust = (name: string, change: (points: number) => void) => (
+    <span className="adjust">
+      <button disabled={busy} aria-label={`Dra av ${amount} poäng för ${name}`} onClick={() => change(-amount)}>−</button>
+      <button disabled={busy} aria-label={`Lägg till ${amount} poäng för ${name}`} onClick={() => change(amount)}>+</button>
+    </span>
+  )
   return (
     <aside className="players">
       <h2>Ställning</h2>
@@ -175,27 +184,44 @@ function Players({ state, busy, call }: { state: HostState; busy: boolean; call:
         {ranking(state).map((p) => (
           <li key={p.id}>
             <Avatar code={state.code} player={p} size={36} />
-            <span className="name">{p.name}{!p.hasSong && <small>Har inte valt låt</small>}</span>
+            <span className="name">
+              {p.name}
+              <small>Kod {state.playerCodes[p.id]}{!p.hasSong && ', ingen låt vald'}</small>
+            </span>
             <b>{p.score}</b>
-            <details>
-              <summary aria-label={`Fler val för ${p.name}`}>⋯</summary>
-              <div className="menu">
-                <button disabled={busy} onClick={() => void call('host_adjust', { p_player: p.id, p_points: 1 })}>+1 poäng</button>
-                <button disabled={busy} onClick={() => void call('host_adjust', { p_player: p.id, p_points: -1 })}>−1 poäng</button>
-                <button disabled={busy} onClick={() => void call('host_player', { p_player: p.id, p_action: 'rejoin' })}>
-                  {state.canRejoin.includes(p.id) ? 'Avbryt byte av mobil' : 'Byt mobil'}
-                </button>
-                <button disabled={busy} className="danger" onClick={() => {
-                  if (confirm(`Ta bort ${p.name} och alla personens poäng? Det går inte att ångra.`)) {
-                    void call('host_player', { p_player: p.id, p_action: 'remove' })
-                  }
-                }}>Ta bort</button>
-              </div>
-            </details>
-            {state.canRejoin.includes(p.id) && <small className="note">Kan nu gå med på nytt med samma namn</small>}
+            {adjust(p.name, (n) => void call('host_adjust', { p_player: p.id, p_points: n }))}
+            <button className="plain danger" disabled={busy} aria-label={`Ta bort ${p.name}`} onClick={() => {
+              if (confirm(`Ta bort ${p.name} och alla personens poäng? Det går inte att ångra.`)) {
+                void call('host_player', { p_player: p.id, p_action: 'remove' })
+              }
+            }}>✕</button>
           </li>
         ))}
       </ol>
+      {state.players.length > 0 && (
+        <>
+          {state.teams.length > 0 && (
+            <>
+              <h2>Hela laget</h2>
+              <ul>
+                {state.teams.map((t) => (
+                  <li key={t.id} className="team-adjust" data-team={t.color}>
+                    <span className="name">{t.name}</span>
+                    {adjust(t.name, (n) => void call('host_adjust_team', { p_team: t.id, p_points: n }))}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <label className="amount">
+            − och + ändrar med
+            <select value={amount} onChange={(e) => setAmount(Number(e.target.value))}>
+              {[1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{n} poäng</option>)}
+            </select>
+          </label>
+          <p className="hint">Tappar någon anslutningen eller byter mobil: be hen öppna länken igen och läs upp koden.</p>
+        </>
+      )}
     </aside>
   )
 }
@@ -324,7 +350,7 @@ function QuestionStage({ adminKey, question: q, moment, state, busy, call, previ
           <>
             <button onClick={closePreview}>Tillbaka</button>
             {needsTeams ? (
-              <p>Dela in lag för {moment.title} först.</p>
+              <p>Starta {moment.title} i listan till vänster först, så att lagen slumpas.</p>
             ) : (
               <button className="primary" disabled={busy || (q.type === 'whose' && !owner)} onClick={() => void open()}>
                 {q.type === 'whose' && !owner ? 'Välj en låt först' : 'Visa frågan för alla'}

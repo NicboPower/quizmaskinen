@@ -80,8 +80,8 @@ function QuizList({ adminKey, onLogout }: { adminKey: string; onLogout: () => vo
     await save({
       id, title: 'Nytt quiz',
       moments: [{
-        id: crypto.randomUUID(), kind: 'questions', title: 'Musik', mode: 'team',
-        config: { teamMethod: 'random', teamCount: 2 }, questions: [],
+        id: crypto.randomUUID(), kind: 'questions', title: 'Deltävling 1', mode: 'team',
+        config: { teamCount: 2 }, questions: [],
       }],
     })
     location.hash = `#/spelledare/quiz/${id}`

@@ -36,6 +36,7 @@ try {
   // Skapa ett quiz med alla frågetyper.
   await host.getByRole('button', { name: 'Nytt quiz' }).click()
   await host.getByLabel('Quizets namn').fill('Testquiz')
+  await host.getByLabel('Deltävlingens namn').fill('Musik')
   const add = (name) => host.locator('.type-grid').getByRole('button', { name }).click()
   const link = 'https://open.spotify.com/track/0GjEhVFGZW8afUYGChu3Rr'
   await add('Artist och titel')
@@ -62,9 +63,9 @@ try {
   await host.getByLabel('Rätt svar').fill('Alla vann Eurovision')
   await add('Vems låt?')
 
-  // Nyhetsmomentet.
-  await host.getByRole('button', { name: 'Lägg till moment' }).click()
-  await host.getByLabel('Momentets namn').nth(1).fill('Nyheter')
+  // Nyheter, också i lag.
+  await host.getByRole('button', { name: 'Lägg till deltävling' }).click()
+  await host.getByLabel('Deltävlingens namn').nth(1).fill('Nyheter')
   const addNews = (name) => host.locator('.moment').nth(1).locator('.type-grid').getByRole('button', { name }).click()
   await addNews('Suddig bild')
   const picture = await host.screenshot({ type: 'jpeg' })
@@ -90,10 +91,19 @@ try {
   await host.getByLabel('Rätt siffra').fill('1250.5')
   await host.getByLabel('Enhet').fill('km')
   await shot(host, 'redigera')
+
+  // En individuell deltävling.
+  await host.getByRole('button', { name: 'Lägg till deltävling' }).click()
+  await host.getByLabel('Deltävlingens namn').nth(2).fill('Final')
+  await host.getByLabel('Tävlingsform').nth(2).selectOption('individual')
+  await host.locator('.moment').nth(2).locator('.type-grid').getByRole('button', { name: 'Sant eller påhittat?' }).click()
+  await host.getByLabel('Rubriken', { exact: true }).fill('Snö i juli')
+  await host.getByLabel('Sant', { exact: true }).check()
+  await shot(host, 'redigera-individuell')
   await host.getByText('Sparat', { exact: true }).waitFor()
   await host.reload()
   await host.locator('.questions > li').first().waitFor()
-  assert.equal(await host.locator('.questions > li').count(), 12)
+  assert.equal(await host.locator('.questions > li').count(), 13)
   await host.getByRole('link', { name: '← Alla quiz' }).click()
   await host.getByRole('button', { name: 'Starta nytt spel' }).click()
   await host.waitForURL(/spel\//)
@@ -125,17 +135,25 @@ try {
   await shot(tv, 'tv-start')
   await shot(phones[0].page, 'mobil-start')
 
-  // Upptaget namn stoppas tills spelledaren släpper in personen.
+  // Upptaget namn stoppas. Med deltagarkoden kommer personen in, och den gamla mobilen kopplas bort.
+  const codeOf = async (name) =>
+    (await host.locator('.players li', { hasText: name }).locator('small').textContent()).match(/Kod (\d{4})/)[1]
+  const rejoin = async (page, playerCode) => {
+    await page.getByRole('button', { name: 'Jag har en deltagarkod' }).click()
+    await page.getByLabel('Deltagarkod').fill(playerCode)
+    await page.getByRole('button', { name: 'Gå in' }).click()
+  }
   const dup = await join('anna')
   await dup.page.getByText('Namnet är upptaget').waitFor()
-  await host.getByLabel('Fler val för Anna').click()
-  await host.getByRole('button', { name: 'Byt mobil' }).click()
-  await host.getByText('Kan nu gå med på nytt').waitFor()
-  await dup.page.getByRole('button', { name: 'Gå med' }).click()
+  const annas = await codeOf('Anna')
+  await rejoin(dup.page, annas === '1000' ? '1001' : '1000')
+  await dup.page.getByText('Koden stämmer inte').waitFor()
+  await shot(dup.page, 'mobil-kod')
+  await dup.page.getByLabel('Deltagarkod').fill(annas)
+  await dup.page.getByRole('button', { name: 'Gå in' }).click()
   await dup.page.getByText('Låt Anna').waitFor()
   await phones[0].page.getByText('Du är inte med i spelet längre').waitFor()
   phones[0] = { ...dup, name: 'Anna' }
-  await host.getByLabel('Fler val för Anna').click()
 
   await host.getByRole('button', { name: 'Starta Musik' }).click()
   await tv.locator('.team-card').nth(1).waitFor()
@@ -183,6 +201,7 @@ try {
     assert.ok(s.includes('"phase":"open"'), s)
     assert.ok(!/Dancing Queen|spotify|"secret"/.test(s), 'facit läcker')
     assert.ok(!s.includes('Waterloo'), 'motståndarlagets svar läcker')
+    assert.ok(!s.includes('playerCodes') && !s.includes(`"${annas}"`), 'deltagarkoden läcker')
   }
   await close()
   await bla.getByText('Svaren är stängda').waitFor()
@@ -296,6 +315,13 @@ try {
     news[await p.page.locator('main').getAttribute('data-team')].push(p)
     before.set(p, await score(p))
   }
+  // Nya lag: med fem personer behöver högst två av fyra par vara desamma som sist.
+  const pairs = (t) => [t.gul, t.bla].flatMap((l) => {
+    const n = l.map((p) => p.name).sort()
+    return n.flatMap((a, i) => n.slice(i + 1).map((b) => a + b))
+  })
+  const old = new Set(pairs(teams))
+  assert.ok(pairs(news).filter((p) => old.has(p)).length <= 2, 'lagen blandas inte om')
   const [g1, g2] = news.gul
   const [b1] = news.bla
   const gained = (p, n) => p.page.locator('.phone-top .score', { hasText: new RegExp(`^${before.get(p) + n} p$`) }).waitFor()
@@ -401,11 +427,64 @@ try {
   await tv.locator('.tv-status li', { hasText: 'Lag Gul' }).getByText('+1').waitFor()
   await shot(tv, 'tv-siffra')
 
+  // Någon tappar bort sin mobil mitt i spelet: lag och poäng följer med koden.
+  await g1.page.getByText('Rätt!').waitFor()
+  const points = await score(g1)
+  const fresh = await (await browser.newContext(devices['iPhone 13'])).newPage()
+  watch(fresh, 'ny mobil')
+  await fresh.goto(`${base}#/g/${code}`)
+  await rejoin(fresh, await codeOf(g1.name))
+  await fresh.locator('main[data-team=gul] .phone-top', { hasText: g1.name }).waitFor()
+  g1.page = fresh
+  assert.equal(await score(g1), points)
+
+  // ------------------------------------------------ individuell final
+  const all = [...news.gul, ...news.bla]
+  const total = new Map()
+  for (const p of news.bla) await p.page.getByText('Inga poäng den här gången').waitFor()
+  for (const p of news.gul) await p.page.getByText('Rätt!').waitFor()
+  for (const p of all) total.set(p, await score(p))
+  const has = (p, n) => p.page.locator('.phone-top .score', { hasText: new RegExp(`^${total.get(p) + n} p$`) }).waitFor()
+  await host.getByRole('button', { name: 'Starta Final' }).click()
+  await tv.getByText('Deltävling 3 av 3').waitFor()
+  await tv.getByText('Nu tävlar alla var för sig').waitFor()
+  await shot(tv, 'tv-individuell')
+
+  // Spelledaren ändrar poäng: en person, ett helt lag och mitt under en fråga.
+  await open(true)
+  for (const [i, p] of all.entries()) await p.page.getByRole('button', { name: i ? 'Påhittat' : 'Sant' }).click()
+  await tv.getByText('Har svarat').nth(4).waitFor()
+  await host.getByLabel('− och + ändrar med').selectOption('5')
+  await host.getByRole('button', { name: `Lägg till 5 poäng för ${b1.name}` }).click()
+  await has(b1, 5)
+  await host.getByLabel('− och + ändrar med').selectOption('2')
+  await host.getByRole('button', { name: `Dra av 2 poäng för ${b1.name}` }).click()
+  await has(b1, 3)
+  await close()
+  await reveal()
+  await has(all[0], 1)
+  await has(all[1], 0)
+  await has(b1, 3) // rättningen rör inte det spelledaren lagt till
+  await shot(tv, 'tv-individuellt-facit')
+  await host.getByRole('button', { name: 'Visa ställningen' }).click()
+  await tv.getByText('Deltävling 3 av 3').waitFor()
+  await shot(tv, 'tv-stallning')
+
+  // Lagpoäng går att ändra i efterhand genom att gå till en lagtävling.
+  await host.getByRole('button', { name: 'Starta deltävlingen' }).nth(1).click()
+  await host.getByRole('button', { name: 'Lägg till 2 poäng för Lag Gul' }).waitFor()
+  await shot(host, 'spelledare-lag')
+  const lucky = []
+  for (const p of all) if (await p.page.locator('main[data-team=gul]').count()) lucky.push(p)
+  const lift = await Promise.all(lucky.map(score))
+  await host.getByRole('button', { name: 'Lägg till 2 poäng för Lag Gul' }).click()
+  for (const [i, p] of lucky.entries()) await p.page.locator('.phone-top .score', { hasText: new RegExp(`^${lift[i] + 2} p$`) }).waitFor()
+
   await host.getByRole('button', { name: 'Avsluta och visa slutställning' }).click()
   await tv.getByText('Slutställning').waitFor()
   await tv.waitForTimeout(900)
   await shot(tv, 'tv-slut')
-  await gul.getByText('Du slutade på plats').waitFor()
+  await g1.page.getByText('Du slutade på plats').waitFor()
   assert.deepEqual(problems, [])
   console.log('OK: hel spelomgång med alla tolv frågetyperna')
 } finally {
