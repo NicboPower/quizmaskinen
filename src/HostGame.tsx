@@ -1,0 +1,376 @@
+import { useEffect, useState } from 'react'
+import { rpc, useLive } from './api.ts'
+import { describe, gradedParts, hasWrittenAnswer, parseMedia, problems, questionTypes, ranking, suggest, toResult } from './questions.ts'
+import { type HostState, type Media, type Moment, type Question, type Quiz, type ResultDetail, respondentsOf } from './types.ts'
+import { Avatar, Message, playerUrl, useAction } from './ui.tsx'
+
+type Call = (fn: string, args?: Record<string, unknown>) => Promise<boolean>
+
+export function HostGame({ adminKey, code }: { adminKey: string; code: string }) {
+  const live = useLive<HostState>('host_state', { p_key: adminKey, p_code: code }, code)
+  const { state, refresh } = live
+  const [quiz, setQuiz] = useState<Quiz | null>(null)
+  /** Frågan som förbereds i spelledarvyn men ännu inte visas för någon annan. */
+  const [preview, setPreview] = useState<string | null>(null)
+  const { busy, error, run } = useAction()
+
+  const quizId = state?.quizId
+  const updated = state?.quizUpdated
+  useEffect(() => {
+    if (quizId) void run(async () => setQuiz(await rpc<Quiz>('admin_quiz_get', { p_key: adminKey, p_id: quizId })))
+  }, [adminKey, quizId, updated, run])
+
+  if (live.error) return <Message title={live.error.message}><a className="button" href="#/spelledare">Till alla quiz</a></Message>
+  if (!state || !quiz) return <Message title={live.offline ? 'Ingen kontakt med servern' : 'Hämtar spelet …'} />
+
+  const call: Call = (fn, args = {}) =>
+    run(async () => {
+      await rpc(fn, { p_key: adminKey, p_code: code, ...args })
+      await refresh()
+    })
+
+  const liveQuestion = ['open', 'closed', 'reveal'].includes(state.phase) ? state.questionId : null
+  const shownId = preview ?? liveQuestion
+  const shownMoment = quiz.moments.find((m) => m.questions.some((q) => q.id === shownId))
+  const shown = shownMoment?.questions.find((q) => q.id === shownId)
+  const revealed = new Set(state.played.filter((p) => p.revealed).map((p) => p.questionId))
+
+  const moment = quiz.moments.find((m) => m.id === state.moment?.id)
+  const nextQuestion = moment?.questions.find((q) => !revealed.has(q.id) && q.id !== liveQuestion)
+  const nextMoment = quiz.moments.find((m) => m.id !== moment?.id && m.questions.length > 0 && m.questions.every((q) => !revealed.has(q.id)))
+
+  const startMoment = (m: Moment) => {
+    setPreview(null)
+    return m.mode === 'team'
+      ? call('host_teams', { p_moment: m.id, p_count: m.config.teamCount ?? 2, p_random: m.config.teamMethod !== 'manual' })
+      : call('host_phase', { p_phase: 'teams', p_moment: m.id })
+  }
+
+  const forward = nextQuestion ? (
+    <button className="primary" onClick={() => setPreview(nextQuestion.id)}>
+      {revealed.size && moment?.questions.some((q) => revealed.has(q.id)) ? 'Nästa fråga' : 'Till första frågan'}
+    </button>
+  ) : nextMoment ? (
+    <button className="primary" disabled={busy || !state.players.length} onClick={() => void startMoment(nextMoment)}>Starta {nextMoment.title}</button>
+  ) : (
+    state.phase !== 'finished' && <button className="primary" disabled={busy} onClick={() => void call('host_phase', { p_phase: 'finished' })}>Avsluta och visa slutställning</button>
+  )
+  const showScores = (
+    <button disabled={busy} onClick={() => { setPreview(null); void call('host_phase', { p_phase: 'scores' }) }}>Visa ställningen</button>
+  )
+
+  return (
+    <main className="desk host">
+      <header className="desk-top">
+        <a className="button" href="#/spelledare">← Alla quiz</a>
+        <h1>{quiz.title}</h1>
+        <span className="code-badge">Kod <strong>{code}</strong></span>
+        <button onClick={() => void run(() => navigator.clipboard.writeText(playerUrl(code)))}>Kopiera länk till mobilen</button>
+        <a className="button" href={`#/tv/${code}`} target="_blank" rel="noreferrer">Öppna TV-vyn</a>
+      </header>
+      {live.offline && <p className="offline" role="status">Tappade kontakten, försöker igen …</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="host-grid">
+        <nav className="run-order" aria-label="Körordning">
+          {quiz.moments.map((m) => (
+            <section key={m.id}>
+              <h2>{m.title}</h2>
+              <ol>
+                {m.questions.map((q) => (
+                  <li key={q.id}>
+                    <button aria-current={q.id === shownId} data-done={revealed.has(q.id)} onClick={() => {
+                      if (q.id === liveQuestion) return setPreview(null)
+                      setPreview(q.id)
+                    }}>
+                      <span>{q.prompt || 'Fråga utan text'}</span>
+                      <small>{questionTypes[q.type].name}{revealed.has(q.id) ? ', spelad' : ''}</small>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <button className="plain" disabled={busy || !state.players.length} onClick={() => {
+                const started = state.moment?.id === m.id && state.teams.length > 0
+                if (!started || confirm('Göra om lagen? Poäng som redan delats ut ligger kvar på personerna.')) void startMoment(m)
+              }}>{m.mode === 'team' ? (state.moment?.id === m.id ? 'Gör om lagen' : 'Dela in lag') : 'Visa momentet'}</button>
+            </section>
+          ))}
+          <a href={`#/spelledare/quiz/${quiz.id}`}>Redigera frågorna</a>
+        </nav>
+
+        <section className="stage">
+          {shown && shownMoment ? (
+            <QuestionStage key={shown.id} question={shown} moment={shownMoment} state={state} busy={busy} call={call}
+              preview={preview !== null} closePreview={() => setPreview(null)}
+              needsTeams={shownMoment.mode === 'team' && (state.moment?.id !== shownMoment.id || !state.teams.length)}
+              after={<>{showScores}{forward}</>} />
+          ) : state.phase === 'lobby' ? (
+            <>
+              <h2>{state.players.length ? `${state.players.length} har anslutit` : 'Väntar på deltagare'}</h2>
+              <p>Öppna TV-vyn och dra fönstret till TV:n. Deltagarna skannar QR-koden där. Starta när alla är med.</p>
+              <div className="actions">{forward}</div>
+            </>
+          ) : state.phase === 'teams' ? (
+            <Teams state={state} busy={busy} call={call} next={forward} />
+          ) : (
+            <>
+              <h2>{state.phase === 'finished' ? 'Quizet är slut' : 'Ställningen visas på TV:n'}</h2>
+              <div className="actions">
+                {state.phase === 'finished' && showScores}
+                {forward}
+              </div>
+            </>
+          )}
+        </section>
+
+        <Players state={state} busy={busy} call={call} />
+      </div>
+    </main>
+  )
+}
+
+// ---------------------------------------------------------------- lag och deltagare
+
+function Teams({ state, busy, call, next }: { state: HostState; busy: boolean; call: Call; next: React.ReactNode }) {
+  if (state.moment?.mode === 'individual') {
+    return <><h2>{state.moment.title}</h2><p>Alla tävlar var för sig.</p><div className="actions">{next}</div></>
+  }
+  return (
+    <>
+      <h2>Lagen</h2>
+      <table className="team-table">
+        <tbody>
+          {state.players.map((p) => {
+            const team = state.teams.find((t) => t.playerIds.includes(p.id))
+            return (
+              <tr key={p.id}>
+                <th scope="row">{p.name}</th>
+                <td>
+                  <select aria-label={`Lag för ${p.name}`} value={team?.id ?? ''} disabled={busy} data-team={team?.color}
+                    onChange={(e) => void call('host_team_move', { p_player: p.id, p_team: e.target.value })}>
+                    {!team && <option value="">Välj lag</option>}
+                    {state.teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <div className="actions">
+        <button disabled={busy} onClick={() => void call('host_teams', { p_moment: state.moment!.id, p_count: state.teams.length, p_random: true })}>Slumpa om</button>
+        {next}
+      </div>
+    </>
+  )
+}
+
+function Players({ state, busy, call }: { state: HostState; busy: boolean; call: Call }) {
+  return (
+    <aside className="players">
+      <h2>Ställning</h2>
+      <ol>
+        {ranking(state).map((p) => (
+          <li key={p.id}>
+            <Avatar code={state.code} player={p} size={36} />
+            <span className="name">{p.name}{!p.hasSong && <small>Har inte valt låt</small>}</span>
+            <b>{p.score}</b>
+            <details>
+              <summary aria-label={`Fler val för ${p.name}`}>⋯</summary>
+              <div className="menu">
+                <button disabled={busy} onClick={() => void call('host_adjust', { p_player: p.id, p_points: 1 })}>+1 poäng</button>
+                <button disabled={busy} onClick={() => void call('host_adjust', { p_player: p.id, p_points: -1 })}>−1 poäng</button>
+                <button disabled={busy} onClick={() => void call('host_player', { p_player: p.id, p_action: 'rejoin' })}>
+                  {state.canRejoin.includes(p.id) ? 'Avbryt byte av mobil' : 'Byt mobil'}
+                </button>
+                <button disabled={busy} className="danger" onClick={() => {
+                  if (confirm(`Ta bort ${p.name} och alla personens poäng? Det går inte att ångra.`)) {
+                    void call('host_player', { p_player: p.id, p_action: 'remove' })
+                  }
+                }}>Ta bort</button>
+              </div>
+            </details>
+            {state.canRejoin.includes(p.id) && <small className="note">Kan nu gå med på nytt med samma namn</small>}
+          </li>
+        ))}
+      </ol>
+    </aside>
+  )
+}
+
+// ---------------------------------------------------------------- en fråga
+
+/** Samma komponent från förhandsvisning till facit, så att musiken inte avbryts när svaren stängs. */
+function QuestionStage({ question: q, moment, state, busy, call, preview, closePreview, needsTeams, after }: {
+  question: Question; moment: Moment; state: HostState; busy: boolean; call: Call
+  preview: boolean; closePreview: () => void; needsTeams: boolean; after: React.ReactNode
+}) {
+  const played = state.played.find((p) => p.questionId === q.id)
+  const usedOwners = new Set(state.played.filter((p) => p.questionId !== q.id).map((p) => p.playerId))
+  const [owner, setOwner] = useState<string | null>(played?.playerId ?? null)
+  const [overrides, setOverrides] = useState<Record<string, ResultDetail>>({})
+
+  const phase = preview ? 'preview' : state.phase
+  const ownerId = preview ? owner : (played?.playerId ?? null)
+  const correct = { ...q.secret.answer, ...(q.type === 'whose' && ownerId ? { playerId: ownerId } : {}) }
+  const respondents = respondentsOf(state)
+  const suggested = suggest({ question: q, correct, respondents, answers: state.answers })
+  const detail = (id: string): ResultDetail => ({
+    ...suggested.get(id),
+    ...(state.phase === 'reveal' ? state.answers.find((a) => a.id === id)?.detail : null),
+    ...overrides[id],
+  })
+  const oral = hasWrittenAnswer(q.type) && q.config.mode === 'oral'
+
+  const open = async () => {
+    if (played?.revealed && !confirm('Frågan är redan spelad. Spela den igen? Poängen för den räknas då om.')) return
+    setOverrides({})
+    if (await call('host_phase', { p_phase: 'open', p_question: q.id, p_player: q.type === 'whose' ? owner : null })) closePreview()
+  }
+  const grade = async () => {
+    const results = respondents.map((r) => toResult(r.id, detail(r.id)))
+    if (await call('host_grade', { p_question: q.id, p_results: results })) setOverrides({})
+  }
+  const song = ownerId ? state.songs[ownerId] : undefined
+  // Låtarna i "Sätt i ordning" spelas i samma blandade ordning som deltagarna ser.
+  const media = q.type === 'order'
+    ? (q.config.options ?? []).flatMap((o) => q.secret.media?.find((m) => m.id === o.id) ?? [])
+    : (q.secret.media ?? [])
+  const missing = problems(q)
+
+  return (
+    <>
+      <p className="kicker">{moment.title}, {questionTypes[q.type].name.toLowerCase()}</p>
+      <h2>{q.prompt}</h2>
+      {q.config.emoji && <p className="emoji">{q.config.emoji}</p>}
+      {preview && missing.length > 0 && <p className="missing">{missing.join(', ')}</p>}
+
+      {q.type === 'whose' && preview && (
+        <fieldset>
+          <legend>Vems låt ska spelas?</legend>
+          {Object.keys(state.songs).length === 0 && <p>Ingen deltagare har angett en låt.</p>}
+          {state.players.filter((p) => state.songs[p.id]).map((p) => (
+            <label key={p.id} className="owner">
+              <input type="radio" name="owner" checked={owner === p.id} onChange={() => setOwner(p.id)} />
+              <span>{p.name}: {state.songs[p.id].title}{state.songs[p.id].artist && ` – ${state.songs[p.id].artist}`}</span>
+              {usedOwners.has(p.id) && <small>redan spelad</small>}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {song && <SongSearch query={`${song.artist} ${song.title}`.trim()} />}
+      <MediaPlayer media={media} />
+
+      {q.type !== 'whose' && (
+        <p className="facit"><span>Facit</span> <strong>{describe(q, correct, state.players) || 'saknas'}</strong></p>
+      )}
+      {q.type === 'whose' && ownerId && (
+        <p className="facit"><span>Facit</span> <strong>{describe(q, correct, state.players)}</strong> <small>Eget lag får inga poäng</small></p>
+      )}
+
+      {phase !== 'preview' && (
+        <table className="answers">
+          <tbody>
+            {respondents.map((r) => {
+              const a = state.answers.find((x) => x.id === r.id)
+              const marks = detail(r.id)
+              return (
+                <tr key={r.id}>
+                  <th scope="row" data-team={r.color ?? undefined}>{r.name}</th>
+                  <td>
+                    {a?.value ? describe(q, a.value, state.players) : <em>{oral ? 'Svarar muntligt' : 'Inget svar än'}</em>}
+                    {a?.by && moment.mode === 'team' && <small>av {a.by}</small>}
+                  </td>
+                  {(phase !== 'open' || oral) && (
+                    <td className="marks">
+                      {gradedParts(q.type).map(({ key, label }) => (
+                        <label key={key} data-ok={!!marks[key]}>
+                          <input type="checkbox" checked={!!marks[key]}
+                            onChange={(e) => setOverrides({ ...overrides, [r.id]: { ...overrides[r.id], [key]: e.target.checked } })} />
+                          {label}
+                        </label>
+                      ))}
+                    </td>
+                  )}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+
+      <div className="actions">
+        {phase === 'preview' && (
+          <>
+            <button onClick={closePreview}>Tillbaka</button>
+            {needsTeams ? (
+              <p>Dela in lag för {moment.title} först.</p>
+            ) : (
+              <button className="primary" disabled={busy || (q.type === 'whose' && !owner)} onClick={() => void open()}>
+                {q.type === 'whose' && !owner ? 'Välj en låt först' : 'Visa frågan för alla'}
+              </button>
+            )}
+          </>
+        )}
+        {phase === 'open' && !oral && (
+          <button className="primary" disabled={busy} onClick={() => void call('host_phase', { p_phase: 'closed' })}>Stäng svaren</button>
+        )}
+        {phase === 'closed' && <button disabled={busy} onClick={() => void open()}>Öppna svaren igen</button>}
+        {(phase === 'closed' || (phase === 'open' && oral)) && (
+          <button className="primary" disabled={busy} onClick={() => void grade()}>Dela ut poäng och visa facit</button>
+        )}
+        {phase === 'reveal' && Object.keys(overrides).length > 0 && (
+          <button className="primary" disabled={busy} onClick={() => void grade()}>Spara ändrad rättning</button>
+        )}
+        {phase === 'reveal' && after}
+      </div>
+    </>
+  )
+}
+
+function SongSearch({ query }: { query: string }) {
+  const q = encodeURIComponent(query)
+  return (
+    <div className="media">
+      <span className="media-label">{query}</span>
+      <a className="button" href={`https://open.spotify.com/search/${q}`} target="_blank" rel="noreferrer">Sök i Spotify</a>
+      <a className="button" href={`https://www.youtube.com/results?search_query=${q}`} target="_blank" rel="noreferrer">Sök på YouTube</a>
+    </div>
+  )
+}
+
+function MediaPlayer({ media }: { media: Media[] }) {
+  const [playing, setPlaying] = useState<string | null>(null)
+  const items = media.flatMap((m) => {
+    const parsed = parseMedia(m.url)
+    return parsed ? [{ ...m, parsed }] : []
+  })
+  const video = items.find((m) => m.id === playing)?.parsed
+  return (
+    <>
+      {items.map((m, i) => (
+        <div className="media" key={m.id}>
+          <span className="media-label">{m.label || (items.length > 1 ? `Låt ${i + 1}` : 'Låten')}</span>
+          {m.parsed.kind === 'spotify' && (
+            <>
+              <a className="button" href={m.parsed.app}>Spela i Spotify</a>
+              <a href={m.parsed.web} target="_blank" rel="noreferrer">Öppna i webbläsaren</a>
+            </>
+          )}
+          {m.parsed.kind === 'youtube' && (
+            <>
+              <button onClick={() => setPlaying(playing === m.id ? null : m.id)}>{playing === m.id ? 'Stoppa' : 'Spela från YouTube'}</button>
+              <a href={m.parsed.web} target="_blank" rel="noreferrer">Öppna på YouTube</a>
+            </>
+          )}
+          {m.parsed.kind === 'link' && <a className="button" href={m.parsed.web} target="_blank" rel="noreferrer">Öppna länken</a>}
+        </div>
+      ))}
+      {video?.kind === 'youtube' && (
+        <iframe key={playing} className="video" title="YouTube-spelare" allow="autoplay; encrypted-media"
+          referrerPolicy="strict-origin-when-cross-origin"
+          src={`https://www.youtube.com/embed/${video.id}?autoplay=1&start=${video.start}`} />
+      )}
+    </>
+  )
+}
