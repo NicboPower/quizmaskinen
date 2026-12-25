@@ -73,6 +73,11 @@ export function useWakeLock() {
   }, [])
 }
 
+/** "Deltävling 2 av 3". */
+export function Round({ state }: { state: GameState }) {
+  return state.moment && <p className="kicker">Deltävling {state.moment.number} av {state.moment.count}</p>
+}
+
 export function TeamCards({ state }: { state: GameState }) {
   return (
     <div className="team-cards">

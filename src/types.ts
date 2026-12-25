@@ -68,12 +68,13 @@ export type Question = {
   secret: QuestionSecret
 }
 
+/** En deltävling. */
 export type Moment = {
   id: string
   kind: string
   title: string
   mode: 'team' | 'individual'
-  config: { teamMethod?: 'random' | 'manual'; teamCount?: number }
+  config: { teamCount?: number }
   questions: Question[]
 }
 
@@ -102,7 +103,10 @@ export type GameState = {
   phase: Phase
   title: string
   players: Player[]
-  moment: { id: string; title: string; mode: 'team' | 'individual'; kind: string; questionCount: number } | null
+  /** number och count: vilken deltävling i ordningen, och hur många quizet har. */
+  moment: {
+    id: string; title: string; mode: 'team' | 'individual'; kind: string; questionCount: number; number: number; count: number
+  } | null
   teams: Team[]
   question: LiveQuestion | null
   reveal: { answer: CorrectAnswer; results: (Result & { value: AnswerValue | null })[] } | null
@@ -118,7 +122,8 @@ export type HostState = GameState & {
   quizUpdated: string
   questionId: string | null
   songs: Record<string, Song>
-  canRejoin: string[]
+  /** Deltagarkoder. Visas bara för spelledaren. */
+  playerCodes: Record<string, string>
   played: { questionId: string; playerId: string | null; revealed: boolean }[]
   answers: { id: string; value: AnswerValue | null; points: number | null; detail: ResultDetail | null; by: string | null }[]
 }
@@ -130,7 +135,7 @@ export type QuizSummary = {
   games: { code: string; phase: Phase; createdAt: string; playerCount: number }[]
 }
 
-/** Den som svarar: ett lag i lagmoment, en deltagare i individuella moment. */
+/** Den som svarar: ett lag i lagtävlingar, en deltagare i individuella. */
 export type Respondent = { id: string; name: string; color: string | null; playerIds: string[] }
 
 export function respondentsOf(state: GameState): Respondent[] {
