@@ -231,7 +231,6 @@ input[type='radio'], input[type='checkbox'] { width: 20px; height: 20px; accent-
 .facit small { display: inline; }
 .media { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .media-label { font-weight: 600; min-width: 140px; }
-.video { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; }
 .owner { display: flex; align-items: center; gap: 10px; min-height: 38px; }
 table { border-collapse: collapse; width: 100%; }
 .answers th, .answers td, .team-table th, .team-table td { text-align: left; padding: 10px 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

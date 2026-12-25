@@ -112,13 +112,13 @@ export function problems(q: Question): string[] {
 
 export type ParsedMedia =
   | { kind: 'spotify'; app: string; web: string }
-  | { kind: 'youtube'; id: string; start: number; web: string }
+  | { kind: 'youtube'; web: string }
   | { kind: 'link'; web: string }
 
 export function parseMedia(raw: string): ParsedMedia | null {
   const text = raw.trim()
   const uri = text.match(/^spotify:(track|album|episode):([A-Za-z0-9]+)$/)
-  if (uri) return { kind: 'spotify', app: text, web: `https://open.spotify.com/${uri[1]}/${uri[2]}` }
+  if (uri) return spotify(uri[1], uri[2])
   let url: URL
   try {
     url = new URL(text)
@@ -129,23 +129,24 @@ export function parseMedia(raw: string): ParsedMedia | null {
   const host = url.hostname.replace(/^(www|m|music)\./, '')
   if (host === 'open.spotify.com') {
     const m = url.pathname.match(/\/(track|album|episode)\/([A-Za-z0-9]+)/)
-    if (m) return { kind: 'spotify', app: `spotify:${m[1]}:${m[2]}`, web: `https://open.spotify.com/${m[1]}/${m[2]}` }
+    if (m) return spotify(m[1], m[2])
   }
   if (host === 'youtube.com' || host === 'youtu.be' || host === 'youtube-nocookie.com') {
     const id =
       host === 'youtu.be'
         ? url.pathname.slice(1)
         : (url.searchParams.get('v') ?? url.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)/)?.[1])
-    if (id && /^[\w-]{11}$/.test(id)) return { kind: 'youtube', id, start: seconds(url), web: text }
+    if (id && /^[\w-]{11}$/.test(id)) return { kind: 'youtube', web: url.href }
   }
   return { kind: 'link', web: url.href }
 }
 
-function seconds(url: URL): number {
-  const t = url.searchParams.get('t') ?? url.searchParams.get('start') ?? ''
-  const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/)
-  return m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0
-}
+/** play=true ber Spotify-appen starta låten direkt. Webbspelaren gör det ändå. */
+const spotify = (kind: string, id: string): ParsedMedia => ({
+  kind: 'spotify',
+  app: `spotify:${kind}:${id}?play=true`,
+  web: `https://open.spotify.com/${kind}/${id}`,
+})
 
 // ---------------------------------------------------------------- veckor
 

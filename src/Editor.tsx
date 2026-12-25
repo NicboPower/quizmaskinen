@@ -313,7 +313,7 @@ function QuestionEditor({ question: q, onChange }: { question: Question; onChang
       {q.type !== 'order' && q.type !== 'whose' && (
         <fieldset>
           <legend>Musik</legend>
-          <p className="hint">Klistra in en länk från Spotify eller YouTube. Bara du ser länkarna.</p>
+          <p className="hint">I Spotify: högerklicka på låten, välj Dela och Kopiera låtlänk. Klistra in den här. Bara du ser länkarna.</p>
           <MediaRows media={media} onChange={setMedia} min={0} max={8} label="Anteckning, syns bara för dig" />
         </fieldset>
       )}

@@ -200,7 +200,6 @@ function Players({ state, busy, call }: { state: HostState; busy: boolean; call:
 
 // ---------------------------------------------------------------- en fråga
 
-/** Samma komponent från förhandsvisning till facit, så att musiken inte avbryts när svaren stängs. */
 function QuestionStage({ question: q, moment, state, busy, call, preview, closePreview, needsTeams, after }: {
   question: Question; moment: Moment; state: HostState; busy: boolean; call: Call
   preview: boolean; closePreview: () => void; needsTeams: boolean; after: React.ReactNode
@@ -259,7 +258,7 @@ function QuestionStage({ question: q, moment, state, busy, call, preview, closeP
         </fieldset>
       )}
       {song && <SongSearch query={`${song.artist} ${song.title}`.trim()} />}
-      <MediaPlayer media={media} />
+      <MediaLinks media={media} />
 
       {q.type !== 'whose' && (
         <p className="facit"><span>Facit</span> <strong>{describe(q, correct, state.players) || 'saknas'}</strong></p>
@@ -328,49 +327,38 @@ function QuestionStage({ question: q, moment, state, busy, call, preview, closeP
   )
 }
 
+/**
+ * Alla låtlänkar öppnas i samma flik, så att nästa låt ersätter den förra i stället för att spela samtidigt.
+ * Därför inget rel="noopener": då skulle webbläsaren öppna en ny flik varje gång.
+ */
+const MUSIC_TAB = 'quiz-musik'
+
 function SongSearch({ query }: { query: string }) {
   const q = encodeURIComponent(query)
   return (
     <div className="media">
       <span className="media-label">{query}</span>
-      <a className="button" href={`https://open.spotify.com/search/${q}`} target="_blank" rel="noreferrer">Sök i Spotify</a>
-      <a className="button" href={`https://www.youtube.com/results?search_query=${q}`} target="_blank" rel="noreferrer">Sök på YouTube</a>
+      <a className="button" href={`https://open.spotify.com/search/${q}/tracks`} target={MUSIC_TAB}>Sök i Spotify</a>
+      <a href={`https://www.youtube.com/results?search_query=${q}`} target={MUSIC_TAB}>Sök på YouTube</a>
     </div>
   )
 }
 
-function MediaPlayer({ media }: { media: Media[] }) {
-  const [playing, setPlaying] = useState<string | null>(null)
-  const items = media.flatMap((m) => {
+function MediaLinks({ media }: { media: Media[] }) {
+  return media.map((m, i) => {
     const parsed = parseMedia(m.url)
-    return parsed ? [{ ...m, parsed }] : []
+    return parsed && (
+      <div className="media" key={m.id}>
+        <span className="media-label">{m.label || (media.length > 1 ? `Låt ${i + 1}` : 'Låten')}</span>
+        {parsed.kind === 'spotify' ? (
+          <>
+            <a className="button" href={parsed.web} target={MUSIC_TAB}>Spela i Spotify</a>
+            <a href={parsed.app}>Spela i Spotify-appen</a>
+          </>
+        ) : (
+          <a className="button" href={parsed.web} target={MUSIC_TAB}>{parsed.kind === 'youtube' ? 'Öppna på YouTube' : 'Öppna länken'}</a>
+        )}
+      </div>
+    )
   })
-  const video = items.find((m) => m.id === playing)?.parsed
-  return (
-    <>
-      {items.map((m, i) => (
-        <div className="media" key={m.id}>
-          <span className="media-label">{m.label || (items.length > 1 ? `Låt ${i + 1}` : 'Låten')}</span>
-          {m.parsed.kind === 'spotify' && (
-            <>
-              <a className="button" href={m.parsed.app}>Spela i Spotify</a>
-              <a href={m.parsed.web} target="_blank" rel="noreferrer">Öppna i webbläsaren</a>
-            </>
-          )}
-          {m.parsed.kind === 'youtube' && (
-            <>
-              <button onClick={() => setPlaying(playing === m.id ? null : m.id)}>{playing === m.id ? 'Stoppa' : 'Spela från YouTube'}</button>
-              <a href={m.parsed.web} target="_blank" rel="noreferrer">Öppna på YouTube</a>
-            </>
-          )}
-          {m.parsed.kind === 'link' && <a className="button" href={m.parsed.web} target="_blank" rel="noreferrer">Öppna länken</a>}
-        </div>
-      ))}
-      {video?.kind === 'youtube' && (
-        <iframe key={playing} className="video" title="YouTube-spelare" allow="autoplay; encrypted-media"
-          referrerPolicy="strict-origin-when-cross-origin"
-          src={`https://www.youtube.com/embed/${video.id}?autoplay=1&start=${video.start}`} />
-      )}
-    </>
-  )
 }
