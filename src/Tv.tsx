@@ -17,7 +17,7 @@ export function Tv({ code }: { code: string }) {
   if (error) return <Message title={error.message} />
   if (!state || !shown) return <Message title={offline ? 'Ingen kontakt med servern' : 'Ansluter …'} />
   return (
-    <main className="tv" data-phase={shown.phase} data-held={cue?.kind === 'curtain' && cue.step !== 'leave'}>
+    <main className="tv" data-phase={shown.phase} data-held={!!cue && cue.step !== 'leave'}>
       <Backdrop phase={shown.phase} />
       {offline && <p className="offline" role="status">Tappade kontakten, försöker igen …</p>}
       <Fit><TvPhase state={shown} /></Fit>
