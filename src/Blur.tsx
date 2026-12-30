@@ -96,7 +96,7 @@ export function TvBuzzStatus({ state, buzz }: { state: GameState; buzz: Buzz }) 
         return (
           <li key={r.id} data-team={r.color ?? undefined} data-answered={!wait}>
             <strong>{r.name}</strong>
-            <span>{wait ? `Utelåsta i ${wait} s` : 'Kan buzza'}</span>
+            <span>{wait ? `${r.color ? 'Utelåsta' : 'Utelåst'} i ${wait} s` : 'Kan buzza'}</span>
           </li>
         )
       })}
@@ -161,7 +161,7 @@ export function HostBuzz({ state, question, buzz, busy, onRight, onResume, onGiv
         )}
         {!buzz.by && respondentsOf(state).map((r) => {
           const wait = lockedSeconds(buzz, r.id, now)
-          return wait > 0 && <span key={r.id}>{r.name} är utelåsta i {wait} s</span>
+          return wait > 0 && <span key={r.id}>{r.name} är {r.color ? 'utelåsta' : 'utelåst'} i {wait} s</span>
         })}
       </div>
       <div className="actions">

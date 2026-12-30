@@ -108,7 +108,7 @@ export function Editor({ adminKey, id }: { adminKey: string; id: string }) {
           }} />
       ))}
       <button onClick={() => setMoments([...quiz.moments, {
-        id: crypto.randomUUID(), kind: 'questions', title: `Deltävling ${quiz.moments.length + 1}`, mode: 'team',
+        id: crypto.randomUUID(), kind: 'questions', title: `Deltävling ${quiz.moments.length + 1}`, mode: 'individual',
         config: { teamCount: 2 }, questions: [],
       }])}>Lägg till deltävling</button>
     </main>
@@ -140,8 +140,8 @@ function MomentEditor({ adminKey, moment, onChange, onMove, onRemove, number, fi
         <label className="field">
           Tävlingsform
           <select value={moment.mode} onChange={(e) => onChange({ ...moment, mode: e.target.value as Moment['mode'] })}>
-            <option value="team">Lag</option>
             <option value="individual">Individuell</option>
+            <option value="team">Lag</option>
           </select>
         </label>
         {moment.mode === 'team' && (
@@ -229,7 +229,7 @@ function QuestionEditor({ adminKey, question: q, onChange }: { adminKey: string;
               <input type="number" min={5} max={300} value={config.seconds ?? ''} placeholder={String(DEFAULT_BLUR_SECONDS)}
                 onChange={(e) => setConfig({ seconds: number(e.target.value) })} />
             </Field>
-            <Field label="Utelåsning vid fel svar" hint="sekunder, gäller hela laget">
+            <Field label="Utelåsning vid fel svar" hint="sekunder, gäller hela laget i lagtävlingar">
               <input type="number" min={0} max={120} value={config.lockSeconds ?? ''} placeholder={String(DEFAULT_LOCK_SECONDS)}
                 onChange={(e) => setConfig({ lockSeconds: number(e.target.value) })} />
             </Field>
@@ -244,7 +244,7 @@ function QuestionEditor({ adminKey, question: q, onChange }: { adminKey: string;
       )}
 
       {(hasTextAnswer(q) || q.type === 'headline') && (
-        <Field label="Laget svarar">
+        <Field label="Svarssätt">
           <select value={config.mode} onChange={(e) => {
             const mode = e.target.value as QuestionConfig['mode']
             setConfig({ mode, ...(mode === 'options' && !config.options && { options: newQuestion('headline').config.options }) })
@@ -392,7 +392,7 @@ function QuestionEditor({ adminKey, question: q, onChange }: { adminKey: string;
       )}
 
       {q.type === 'whose' && (
-        <p className="hint">Inget att fylla i. När frågan ska spelas väljer du bland låtarna som deltagarna angav när de anslöt. Låtägarens eget lag får inga poäng, eftersom de vet svaret.</p>
+        <p className="hint">Inget att fylla i. När frågan ska spelas väljer du bland låtarna som deltagarna angav när de anslöt. Den som valt låten får inga poäng för frågan, och inte heller lagkamraterna i en lagtävling.</p>
       )}
     </div>
   )

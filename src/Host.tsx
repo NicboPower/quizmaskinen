@@ -80,7 +80,7 @@ function QuizList({ adminKey, onLogout }: { adminKey: string; onLogout: () => vo
     await save({
       id, title: 'Nytt quiz',
       moments: [{
-        id: crypto.randomUUID(), kind: 'questions', title: 'Deltävling 1', mode: 'team',
+        id: crypto.randomUUID(), kind: 'questions', title: 'Deltävling 1', mode: 'individual',
         config: { teamCount: 2 }, questions: [],
       }],
     })
@@ -96,10 +96,14 @@ function QuizList({ adminKey, onLogout }: { adminKey: string; onLogout: () => vo
     })
     await load()
   })
-  const start = (id: string) => run(async () => {
-    const code = await rpc<string>('admin_game_create', { p_key: adminKey, p_quiz: id })
-    location.hash = `#/spelledare/spel/${code}`
-  })
+  const start = (quiz: QuizSummary) => {
+    const ongoing = quiz.games.find((g) => g.phase !== 'finished' && g.playerCount > 0)
+    if (ongoing && !confirm(`Spelet ${ongoing.code} med ${ongoing.playerCount} deltagare är inte avslutat. Ett nytt spel börjar om utan deltagare och poäng. Starta ett nytt ändå?`)) return
+    void run(async () => {
+      const code = await rpc<string>('admin_game_create', { p_key: adminKey, p_quiz: quiz.id })
+      location.hash = `#/spelledare/spel/${code}`
+    })
+  }
 
   return (
     <main className="desk">
@@ -124,13 +128,13 @@ function QuizList({ adminKey, onLogout }: { adminKey: string; onLogout: () => vo
                 void run(async () => { await rpc('admin_quiz_delete', { p_key: adminKey, p_id: q.id }); await load() })
               }
             }}>Ta bort</button>
-            <button disabled={busy || !q.questionCount} className="primary" onClick={() => void start(q.id)}>Starta nytt spel</button>
+            <button disabled={busy || !q.questionCount} className="primary" onClick={() => start(q)}>Starta nytt spel</button>
           </div>
           {q.games.length > 0 && (
             <ul className="games">
               {q.games.map((g) => (
                 <li key={g.code}>
-                  <a href={`#/spelledare/spel/${g.code}`}>{g.code}</a>
+                  <a href={`#/spelledare/spel/${g.code}`}>{g.phase === 'finished' ? 'Öppna' : 'Fortsätt'} {g.code}</a>
                   <span>{phaseName[g.phase]}</span>
                   <span>{g.playerCount} deltagare</span>
                   <span>{new Date(g.createdAt).toLocaleString('sv-SE', { dateStyle: 'medium', timeStyle: 'short' })}</span>
