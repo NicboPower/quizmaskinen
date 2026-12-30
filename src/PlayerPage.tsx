@@ -1,5 +1,5 @@
-import { type FormEvent, useEffect, useState } from 'react'
-import { rpc, store, useLive } from './api.ts'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { GameError, rpc, store, useLive } from './api.ts'
 import { AnswerForm } from './AnswerForm.tsx'
 import { Buzzer } from './Blur.tsx'
 import { selfie } from './image.ts'
@@ -18,7 +18,7 @@ export function PlayerPage({ code }: { code: string }) {
     setToken(t)
   }
   return token ? (
-    <Play key={token} code={code} token={token} onGone={() => save(null)} />
+    <Play key={token} code={code} token={token} onLeave={() => save(null)} />
   ) : (
     <Join code={code} onJoined={save} />
   )
@@ -44,15 +44,12 @@ function SongFields({ song, onChange }: { song: Song; onChange: (s: Song) => voi
 function Join({ code, onJoined }: { code: string; onJoined: (token: string) => void }) {
   const [game, setGame] = useState<GameState | null>(null)
   const [missing, setMissing] = useState<string | null>(null)
-  const [name, setName] = useState('')
-  const [photo, setPhoto] = useState<string | null>(null)
-  const [song, setSong] = useState<Song>({ artist: '', title: '' })
-  const [returning, setReturning] = useState(false)
-  const { busy, error, run } = useAction()
+  const [isNew, setIsNew] = useState(false)
 
+  const load = useCallback(() => rpc<GameState>('game_state', { p_code: code }).then(setGame), [code])
   useEffect(() => {
-    rpc<GameState>('game_state', { p_code: code }).then(setGame, (e: Error) => setMissing(e.message))
-  }, [code])
+    load().catch((e: Error) => setMissing(e.message))
+  }, [load])
 
   if (missing) {
     return (
@@ -63,12 +60,72 @@ function Join({ code, onJoined }: { code: string; onJoined: (token: string) => v
     )
   }
   if (!game) return <Message title="Ansluter …" />
-  if (returning) return <Rejoin code={code} onJoined={onJoined} onBack={() => setReturning(false)} />
+  return isNew || !game.players.length
+    ? <Register game={game} reload={load} onJoined={onJoined} onBack={() => setIsNew(false)} />
+    : <Pick game={game} reload={load} onJoined={onJoined} onNew={() => setIsNew(true)} />
+}
+
+/** Den som redan är registrerad väljer sig själv, från vilken mobil som helst. Poängen följer med. */
+function Pick({ game, reload, onJoined, onNew }: {
+  game: GameState; reload: () => Promise<void>; onJoined: (token: string) => void; onNew: () => void
+}) {
+  const [chosen, setChosen] = useState<string | null>(null)
+  const { busy, error, run } = useAction()
+  const player = game.players.find((p) => p.id === chosen)
+
+  if (player) {
+    return (
+      <main className="phone">
+        <div className="stack center">
+          <Avatar code={game.code} player={player} size={170} />
+          <h1>Är du {player.name}?</h1>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="primary" disabled={busy} onClick={() => void run(async () => {
+            try {
+              onJoined(await rpc<string>('player_pick', { p_code: game.code, p_player: player.id }))
+            } catch (e) {
+              void reload().catch(() => {}) // deltagaren kan ha tagits bort
+              throw e
+            }
+          })}>Ja, det är jag</button>
+          <button disabled={busy} onClick={() => setChosen(null)}>Nej, tillbaka</button>
+        </div>
+      </main>
+    )
+  }
+  return (
+    <main className="phone">
+      <div className="stack">
+        <h1>Vem är du?</h1>
+        <ul className="pick">
+          {game.players.map((p) => (
+            <li key={p.id}><button onClick={() => setChosen(p.id)}><Avatar code={game.code} player={p} size={84} />{p.name}</button></li>
+          ))}
+        </ul>
+        <button className="primary" onClick={onNew}>Jag är ny, registrera mig</button>
+      </div>
+    </main>
+  )
+}
+
+function Register({ game, reload, onJoined, onBack }: {
+  game: GameState; reload: () => Promise<void>; onJoined: (token: string) => void; onBack: () => void
+}) {
+  const [name, setName] = useState('')
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [song, setSong] = useState<Song>({ artist: '', title: '' })
+  const [taken, setTaken] = useState(false)
+  const { busy, error, run } = useAction()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     void run(async () => {
-      onJoined(await rpc<string>('player_join', { p_code: code, p_name: name, p_photo: photo, p_song: song }))
+      try {
+        onJoined(await rpc<string>('player_join', { p_code: game.code, p_name: name, p_photo: photo, p_song: song }))
+      } catch (e) {
+        if (e instanceof GameError) setTaken(true)
+        throw e
+      }
     })
   }
 
@@ -97,32 +154,9 @@ function Join({ code, onJoined }: { code: string; onJoined: (token: string) => v
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy || !name.trim() || !photo}>Gå med</button>
         {!photo && <p className="hint">Du behöver en selfie för att gå med.</p>}
-        <button type="button" onClick={() => setReturning(true)}>Jag har en deltagarkod</button>
-      </form>
-    </main>
-  )
-}
-
-/** Tillbaka in i samma spel från en annan mobil eller webbläsare. */
-function Rejoin({ code, onJoined, onBack }: { code: string; onJoined: (token: string) => void; onBack: () => void }) {
-  const [value, setValue] = useState('')
-  const { busy, error, run } = useAction()
-  return (
-    <main className="phone">
-      <form className="stack" onSubmit={(e) => {
-        e.preventDefault()
-        void run(async () => onJoined(await rpc<string>('player_rejoin', { p_code: code, p_player_code: value })))
-      }}>
-        <h1>Kom tillbaka in i spelet</h1>
-        <p>Be spelledaren läsa upp din deltagarkod. Du behåller namn, lag och poäng.</p>
-        <label className="field">
-          Deltagarkod
-          <input className="code-input" value={value} maxLength={4} inputMode="numeric" autoComplete="off" autoFocus
-            onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))} />
-        </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy || value.length !== 4}>Gå in</button>
-        <button type="button" onClick={onBack}>Jag är ny i spelet</button>
+        {(game.players.length > 0 || taken) && (
+          <button type="button" disabled={busy} onClick={() => void run(async () => { await reload(); onBack() })}>Jag är redan med</button>
+        )}
       </form>
     </main>
   )
@@ -130,16 +164,16 @@ function Rejoin({ code, onJoined, onBack }: { code: string; onJoined: (token: st
 
 // ---------------------------------------------------------------- spela
 
-function Play({ code, token, onGone }: { code: string; token: string; onGone: () => void }) {
+function Play({ code, token, onLeave }: { code: string; token: string; onLeave: () => void }) {
   const { state, error, offline, gone, refresh } = useLive<PlayerState>('player_state', { p_token: token }, code)
   useWakeLock()
   useAutoReload(state?.question?.id)
 
   if (gone) {
     return (
-      <Message title="Du är inte med i spelet längre">
-        <p>Spelledaren har tagit bort dig, eller så är du inne på en annan mobil.</p>
-        <button className="primary" onClick={onGone}>Gå med igen</button>
+      <Message title="Du är inte med på den här mobilen längre">
+        <p>Någon valde dig på en annan mobil, eller så har spelledaren tagit bort dig.</p>
+        <button className="primary" onClick={onLeave}>Välj deltagare</button>
       </Message>
     )
   }
@@ -161,6 +195,7 @@ function Play({ code, token, onGone }: { code: string; token: string; onGone: ()
       </header>
       {offline && <p className="offline" role="status">Tappade kontakten, försöker igen …</p>}
       <PlayerPhase state={state} token={token} refresh={refresh} />
+      {!state.question && <button className="plain" onClick={onLeave}>Inte {me.name}? Byt deltagare</button>}
     </main>
   )
 }

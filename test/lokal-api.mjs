@@ -7,7 +7,7 @@ import pg from 'pg'
 const migrations = new URL('../supabase/migrations/', import.meta.url)
 
 async function newDatabase(serverUrl) {
-  const name = `quiz_${Date.now()}`
+  const name = `quiz_${Date.now()}_${process.pid}`
   const admin = new pg.Client({ connectionString: `${serverUrl}/postgres` })
   await admin.connect()
   await admin.query(`create database ${name}`)
