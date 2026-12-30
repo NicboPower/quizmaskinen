@@ -2,8 +2,8 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import type { GameState } from './types.ts'
 
 /** Millisekunder. Tiderna för hur ridån och svepet rör sig ligger i style.css och ska stämma med de här. */
-const CURTAIN = { cover: 1050, hold: 2500, leave: 1500 }
-const WIPE = { cover: 480, hold: 60, leave: 460 }
+const CURTAIN = { cover: 1050, hold: 4000, leave: 1500 }
+const WIPE = { cover: 500, hold: 1700, leave: 550 }
 
 type Cue = { kind: 'curtain' | 'wipe'; label?: string; title: string; note?: string }
 type Running = Cue & { id: number; step: 'cover' | 'hold' | 'leave' }
@@ -163,7 +163,7 @@ export function Curtain({ cue }: { cue: Running | null }) {
           {sign.note && <p>{sign.note}</p>}
         </div>
       )}
-      {cue?.kind === 'wipe' && <div key={cue.id} className="wipe"><span>{cue.title}</span></div>}
+      {cue?.kind === 'wipe' && <div key={cue.id} className="wipe" data-step={cue.step}><span>{cue.title}</span></div>}
     </div>
   )
 }
