@@ -6,13 +6,13 @@ export const questionTypes: Record<QuestionType, { name: string; help: string; p
   artist_title: {
     group: 'Musik',
     name: 'Artist och titel',
-    help: 'En låt spelas. Laget anger artist och titel, 1 poäng för vardera.',
+    help: 'En låt spelas. Svara med artist och titel, 1 poäng för vardera.',
     prompt: 'Vilken artist och låt hör ni?',
   },
   week: {
     group: 'Musik',
     name: 'När kom den?',
-    help: 'En låt spelas. Laget drar ett reglage till rätt vecka eller årtal.',
+    help: 'En låt spelas. Dra ett reglage till rätt vecka eller årtal.',
     prompt: 'Vilken vecka släpptes låten?',
   },
   choice: {
@@ -24,14 +24,14 @@ export const questionTypes: Record<QuestionType, { name: string; help: string; p
   order: {
     group: 'Musik',
     name: 'Sätt i ordning',
-    help: 'Låtarna spelas i blandad ordning. Laget drar dem i släppordning.',
+    help: 'Låtarna spelas i blandad ordning. Dra dem i släppordning.',
     prompt: 'Sätt låtarna i den ordning de släpptes, äldst först',
   },
   emoji: { group: 'Musik', name: 'Emoji-låten', help: 'TV:n visar en låttitel som emojis.', prompt: 'Vilken låt är det?' },
   common: {
     group: 'Musik',
     name: 'Gemensam nämnare',
-    help: 'Flera låtar spelas. Laget svarar vad som förenar dem.',
+    help: 'Flera låtar spelas. Svara vad som förenar dem.',
     prompt: 'Vad har låtarna gemensamt?',
   },
   whose: {
@@ -49,17 +49,17 @@ export const questionTypes: Record<QuestionType, { name: string; help: string; p
   when: {
     group: 'Nyheter och bilder',
     name: 'När hände det?',
-    help: 'Laget drar ett reglage till rätt månad, vecka eller årtal.',
+    help: 'Dra ett reglage till rätt månad, vecka eller årtal.',
     prompt: 'När hände det?',
   },
   truth: { group: 'Nyheter och bilder', name: 'Sant eller påhittat?', help: 'En märklig rubrik visas. Är den äkta?', prompt: 'Sant eller påhittat?' },
   headline: {
     group: 'Nyheter och bilder',
     name: 'Fyll i rubriken',
-    help: 'Ett ord saknas i rubriken. Laget väljer bland alternativ eller skriver själv.',
+    help: 'Ett ord saknas i rubriken. Svara med alternativ eller fritext.',
     prompt: 'Vilket ord saknas i rubriken?',
   },
-  number: { group: 'Nyheter och bilder', name: 'Närmast vinner', help: 'Laget gissar en siffra. Närmast får poängen.', prompt: 'Hur många?' },
+  number: { group: 'Nyheter och bilder', name: 'Närmast vinner', help: 'Gissa en siffra. Närmast får poängen.', prompt: 'Hur många?' },
 }
 
 type Typed = { type: QuestionType; config: QuestionConfig }
@@ -326,7 +326,7 @@ export type Grading = {
   answers: { id: string; value: AnswerValue | null }[]
 }
 
-/** Föreslagen rättning per lag. */
+/** Föreslagen rättning per lag eller deltagare. */
 export function suggest({ question, correct, respondents, answers }: Grading): Map<string, ResultDetail> {
   const value = (id: string) => answers.find((a) => a.id === id)?.value ?? null
   const off = (v: AnswerValue | null) =>
@@ -363,7 +363,7 @@ export function suggest({ question, correct, respondents, answers }: Grading): M
           return [r.id, { correct: Number.isFinite(d) && ok }]
         }
         case 'whose':
-          // Låtägarens eget lag vet svaret och får därför inga poäng.
+          // Låtägaren (och lagkamraterna) vet svaret och får därför inga poäng.
           return [
             r.id,
             { correct: !!v?.playerId && v.playerId === correct.playerId && !r.playerIds.includes(correct.playerId) },

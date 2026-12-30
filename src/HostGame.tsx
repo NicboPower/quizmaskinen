@@ -67,6 +67,8 @@ export function HostGame({ adminKey, code }: { adminKey: string; code: string })
         <a className="button" href="#/spelledare">← Alla quiz</a>
         <h1>{quiz.title}</h1>
         <span className="code-badge">Kod <strong>{code}</strong></span>
+        <button disabled={busy || ['lobby', 'open', 'closed'].includes(state.phase)}
+          onClick={() => { setPreview(null); void call('host_phase', { p_phase: 'lobby' }) }}>Visa QR-koden på TV:n</button>
         <button onClick={() => void run(() => navigator.clipboard.writeText(playerUrl(code)))}>Kopiera länk till mobilen</button>
         <a className="button" href={`#/tv/${code}`} target="_blank" rel="noreferrer">Öppna TV-vyn</a>
       </header>
@@ -168,7 +170,7 @@ function Teams({ state, busy, call, next }: { state: HostState; busy: boolean; c
   )
 }
 
-/** Ställningen med deltagarkoder. Poängen går att ändra när som helst, oavsett vad som visas på TV:n. */
+/** Ställningen. Poängen går att ändra när som helst, oavsett vad som visas på TV:n. */
 function Players({ state, busy, call }: { state: HostState; busy: boolean; call: Call }) {
   const [amount, setAmount] = useState(1)
   const adjust = (name: string, change: (points: number) => void) => (
@@ -186,7 +188,7 @@ function Players({ state, busy, call }: { state: HostState; busy: boolean; call:
             <Avatar code={state.code} player={p} size={36} />
             <span className="name">
               {p.name}
-              <small>Kod {state.playerCodes[p.id]}{!p.hasSong && ', ingen låt vald'}</small>
+              {!p.hasSong && <small>Har inte valt låt</small>}
             </span>
             <b>{p.score}</b>
             {adjust(p.name, (n) => void call('host_adjust', { p_player: p.id, p_points: n }))}
@@ -219,7 +221,7 @@ function Players({ state, busy, call }: { state: HostState; busy: boolean; call:
               {[1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{n} poäng</option>)}
             </select>
           </label>
-          <p className="hint">Tappar någon anslutningen eller byter mobil: be hen öppna länken igen och läs upp koden.</p>
+          <p className="hint">Tappar någon anslutningen eller byter mobil: skanna QR-koden igen och välj sig själv i listan.</p>
         </>
       )}
     </aside>
@@ -297,7 +299,7 @@ function QuestionStage({ adminKey, question: q, moment, state, busy, call, previ
         <p className="facit"><span>Facit</span> <strong>{describe(q, correct, state.players) || 'saknas'}</strong></p>
       )}
       {q.type === 'whose' && ownerId && (
-        <p className="facit"><span>Facit</span> <strong>{describe(q, correct, state.players)}</strong> <small>Eget lag får inga poäng</small></p>
+        <p className="facit"><span>Facit</span> <strong>{describe(q, correct, state.players)}</strong> <small>{moment.mode === 'team' ? 'Eget lag får inga poäng' : 'Den som valt låten får inga poäng'}</small></p>
       )}
 
       {(q.secret.answer?.fact || q.secret.note) && (

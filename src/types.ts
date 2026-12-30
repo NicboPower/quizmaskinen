@@ -24,7 +24,7 @@ export type QuestionConfig = {
   imageId?: string
   /** Sekunder tills bilden är helt skarp. */
   seconds?: number
-  /** Så länge är laget utelåst efter fel svar. */
+  /** Så länge är man utelåst efter fel svar. */
   lockSeconds?: number
 }
 
@@ -122,8 +122,6 @@ export type HostState = GameState & {
   quizUpdated: string
   questionId: string | null
   songs: Record<string, Song>
-  /** Deltagarkoder. Visas bara för spelledaren. */
-  playerCodes: Record<string, string>
   played: { questionId: string; playerId: string | null; revealed: boolean }[]
   answers: { id: string; value: AnswerValue | null; points: number | null; detail: ResultDetail | null; by: string | null }[]
 }
